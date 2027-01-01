@@ -1,0 +1,101 @@
+{
+  "name": "P42212",
+  "input_length_aa": 238,
+  "construct_length_aa": 247,
+  "his_tag": "c",
+  "flank5": null,
+  "flank3": null,
+  "construct_protein": "MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTLVTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDGNYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKVNFKIRHNIEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLEFVTAAGITHGMDELYKGGSHHHHHH",
+  "cds_with_stop": "ATGAGCAAAGGCGAAGAACTGTTTACCGGCGTGGTGCCGATTCTGGTGGAACTGGATGGCGATGTGAACGGCCATAAATTTAGCGTGAGCGGCGAAGGCGAAGGCGATGCGACCTATGGCAAACTGACCCTGAAATTTATTTGCACCACCGGCAAACTGCCGGTGCCGTGGCCGACCCTGGTGACCACCTTTAGCTATGGCGTGCAGTGCTTTAGCCGCTATCCGGATCATATGAAACAGCATGATTTTTTCAAAAGCGCGATGCCGGAAGGCTATGTGCAGGAACGTACCATTTTTTTCAAAGATGATGGCAACTATAAAACCCGCGCGGAAGTGAAATTTGAAGGCGATACCCTGGTGAACCGCATTGAACTGAAAGGCATTGATTTTAAAGAAGATGGCAACATTCTGGGCCATAAACTGGAATATAACTATAACAGCCATAACGTGTATATTATGGCGGATAAACAGAAAAACGGCATTAAAGTGAACTTTAAAATTCGCCATAACATTGAAGATGGCAGCGTGCAGCTGGCGGATCATTATCAGCAGAACACCCCGATTGGCGATGGCCCGGTGCTGCTGCCGGATAACCATTATCTGAGCACCCAGAGCGCGCTGAGCAAAGATCCGAACGAAAAACGCGATCATATGGTGCTGCTGGAATTTGTGACCGCGGCGGGCATTACCCATGGCATGGATGAACTGTATAAAGGCGGCAGCCATCATCATCATCATCATTAA",
+  "include_stop": true,
+  "insert_dna_with_flanks": "ATGAGCAAAGGCGAAGAACTGTTTACCGGCGTGGTGCCGATTCTGGTGGAACTGGATGGCGATGTGAACGGCCATAAATTTAGCGTGAGCGGCGAAGGCGAAGGCGATGCGACCTATGGCAAACTGACCCTGAAATTTATTTGCACCACCGGCAAACTGCCGGTGCCGTGGCCGACCCTGGTGACCACCTTTAGCTATGGCGTGCAGTGCTTTAGCCGCTATCCGGATCATATGAAACAGCATGATTTTTTCAAAAGCGCGATGCCGGAAGGCTATGTGCAGGAACGTACCATTTTTTTCAAAGATGATGGCAACTATAAAACCCGCGCGGAAGTGAAATTTGAAGGCGATACCCTGGTGAACCGCATTGAACTGAAAGGCATTGATTTTAAAGAAGATGGCAACATTCTGGGCCATAAACTGGAATATAACTATAACAGCCATAACGTGTATATTATGGCGGATAAACAGAAAAACGGCATTAAAGTGAACTTTAAAATTCGCCATAACATTGAAGATGGCAGCGTGCAGCTGGCGGATCATTATCAGCAGAACACCCCGATTGGCGATGGCCCGGTGCTGCTGCCGGATAACCATTATCTGAGCACCCAGAGCGCGCTGAGCAAAGATCCGAACGAAAAACGCGATCATATGGTGCTGCTGGAATTTGTGACCGCGGCGGGCATTACCCATGGCATGGATGAACTGTATAAAGGCGGCAGCCATCATCATCATCATCATTAA",
+  "cds_length_bp": 744,
+  "gc_percent": 48.7,
+  "gc_30bp_window_min_percent": 23.3,
+  "gc_30bp_window_max_percent": 76.7,
+  "rare_codons_in_optimised_cds": 0,
+  "internal_restriction_sites_in_cds": {
+    "NdeI": [
+      229,
+      649
+    ],
+    "NcoI": [
+      690
+    ]
+  },
+  "molecular_weight_da": 27910.3,
+  "molecular_weight_kda": 27.91,
+  "theoretical_pi": 6.03,
+  "expected_sds_page_band_kda": 27.9,
+  "suggested_gel": "12%",
+  "primers": {
+    "forward": {
+      "sequence": "GCGCATGAGCAAAGGCGAAGAACT",
+      "length_nt": 24,
+      "gc_percent": 54.2,
+      "tm_full_c": 59.1,
+      "tm_gene_specific_c": 49.7,
+      "tm_gene_specific_nn_c": 60.8
+    },
+    "reverse": {
+      "sequence": "GCGCTTAATGATGATGATGATGATGGCTG",
+      "length_nt": 29,
+      "gc_percent": 44.8,
+      "tm_full_c": 60.1,
+      "tm_gene_specific_c": 52.8,
+      "tm_gene_specific_nn_c": 60.1
+    },
+    "amplicon_length_bp": 752,
+    "three_prime_complementarity": {
+      "forward_vs_reverse": 0,
+      "reverse_vs_forward": 0,
+      "forward_self": 0,
+      "reverse_self": 0,
+      "note": "heuristic screen; >=4 nt at a 3' end warrants a proper hairpin/dimer check before ordering"
+    },
+    "note": "tm_gene_specific_nn_c is the SantaLucia nearest-neighbour estimate (50 mM Na+, 1.5 mM Mg2+, 250 nM primer, no correction) used to size the gene-specific part; tm_gene_specific_c is the basic formula for comparison."
+  },
+  "warnings": [],
+  "assembly": {
+    "method": "Gibson",
+    "plasmid_name": "SYNTHETIC_DEMO_VECTOR-P42212",
+    "plasmid_length_bp": 2305,
+    "insert_position_1based": [
+      1562,
+      2305
+    ],
+    "primers": {
+      "forward": {
+        "sequence": "GCTGCTGCTGCAAGGAGAAAATGAGCAAAGGCGAAGAACT",
+        "length_nt": 40,
+        "gc_percent": 50.0,
+        "tm_gene_specific_nn_c": 60.8,
+        "overlap_bp": 20,
+        "overlap_tm_nn_c": 64.5
+      },
+      "reverse": {
+        "sequence": "GCAGCAGCAGCAGCGAATTCTTAATGATGATGATGATGATGGCTG",
+        "length_nt": 45,
+        "gc_percent": 46.7,
+        "tm_gene_specific_nn_c": 60.1,
+        "overlap_bp": 20,
+        "overlap_tm_nn_c": 66.1
+      },
+      "amplicon_length_bp": 784,
+      "three_prime_complementarity": {
+        "forward_vs_reverse": 0,
+        "reverse_vs_forward": 0
+      },
+      "note": "order these to PCR the insert with backbone overlaps; linearise the vector separately (digest or PCR)"
+    },
+    "checks": {
+      "linearisation": "EcoRI site at 480",
+      "backbone_length_bp": 1561,
+      "cds_intact_in_plasmid": true,
+      "cds_translates_to_construct": true,
+      "junction_upstream_40bp": "CTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCAAGGAGAAA",
+      "junction_downstream_40bp": "GAATTCGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTCTCG"
+    },
+    "warnings": []
+  }
+}
