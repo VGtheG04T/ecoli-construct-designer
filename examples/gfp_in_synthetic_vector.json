@@ -1,0 +1,97 @@
+{
+  "name": "P42212",
+  "input_length_aa": 238,
+  "construct_length_aa": 238,
+  "his_tag": "none",
+  "flank5": "EcoRI",
+  "flank3": "XhoI",
+  "construct_protein": "MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTLVTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDGNYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKVNFKIRHNIEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLEFVTAAGITHGMDELYK",
+  "cds_with_stop": "ATGAGCAAAGGCGAAGAACTGTTTACCGGCGTGGTGCCGATTCTGGTGGAACTGGATGGCGATGTGAACGGCCATAAATTTAGCGTGAGCGGCGAAGGCGAAGGCGATGCGACCTATGGCAAACTGACCCTGAAATTTATTTGCACCACCGGCAAACTGCCGGTGCCGTGGCCGACCCTGGTGACCACCTTTAGCTATGGCGTGCAGTGCTTTAGCCGCTATCCGGATCATATGAAACAGCATGATTTTTTCAAAAGCGCGATGCCGGAAGGCTATGTGCAGGAACGTACCATTTTTTTCAAAGATGATGGCAACTATAAAACCCGCGCGGAAGTGAAATTTGAAGGCGATACCCTGGTGAACCGCATTGAACTGAAAGGCATTGATTTTAAAGAAGATGGCAACATTCTGGGCCATAAACTGGAATATAACTATAACAGCCATAACGTGTATATTATGGCGGATAAACAGAAAAACGGCATTAAAGTGAACTTTAAAATTCGCCATAACATTGAAGATGGCAGCGTGCAGCTGGCGGATCATTATCAGCAGAACACCCCGATTGGCGATGGCCCGGTGCTGCTGCCGGATAACCATTATCTGAGCACCCAGAGCGCGCTGAGCAAAGATCCGAACGAAAAACGCGATCATATGGTGCTGCTGGAATTTGTGACCGCGGCGGGCATTACCCATGGCATGGATGAACTGTATAAA",
+  "include_stop": false,
+  "insert_dna_with_flanks": "GAATTCATGAGCAAAGGCGAAGAACTGTTTACCGGCGTGGTGCCGATTCTGGTGGAACTGGATGGCGATGTGAACGGCCATAAATTTAGCGTGAGCGGCGAAGGCGAAGGCGATGCGACCTATGGCAAACTGACCCTGAAATTTATTTGCACCACCGGCAAACTGCCGGTGCCGTGGCCGACCCTGGTGACCACCTTTAGCTATGGCGTGCAGTGCTTTAGCCGCTATCCGGATCATATGAAACAGCATGATTTTTTCAAAAGCGCGATGCCGGAAGGCTATGTGCAGGAACGTACCATTTTTTTCAAAGATGATGGCAACTATAAAACCCGCGCGGAAGTGAAATTTGAAGGCGATACCCTGGTGAACCGCATTGAACTGAAAGGCATTGATTTTAAAGAAGATGGCAACATTCTGGGCCATAAACTGGAATATAACTATAACAGCCATAACGTGTATATTATGGCGGATAAACAGAAAAACGGCATTAAAGTGAACTTTAAAATTCGCCATAACATTGAAGATGGCAGCGTGCAGCTGGCGGATCATTATCAGCAGAACACCCCGATTGGCGATGGCCCGGTGCTGCTGCCGGATAACCATTATCTGAGCACCCAGAGCGCGCTGAGCAAAGATCCGAACGAAAAACGCGATCATATGGTGCTGCTGGAATTTGTGACCGCGGCGGGCATTACCCATGGCATGGATGAACTGTATAAACTCGAG",
+  "cds_length_bp": 714,
+  "gc_percent": 48.7,
+  "gc_30bp_window_min_percent": 23.3,
+  "gc_30bp_window_max_percent": 76.7,
+  "rare_codons_in_optimised_cds": 0,
+  "internal_restriction_sites_in_cds": {
+    "NdeI": [
+      229,
+      649
+    ],
+    "NcoI": [
+      690
+    ]
+  },
+  "molecular_weight_da": 26886.3,
+  "molecular_weight_kda": 26.89,
+  "theoretical_pi": 5.67,
+  "expected_sds_page_band_kda": 26.9,
+  "suggested_gel": "12%",
+  "primers": {
+    "forward": {
+      "sequence": "GCGCGAATTCATGAGCAAAGGCGAAGAACT",
+      "length_nt": 30,
+      "gc_percent": 50.0,
+      "tm_full_c": 63.0,
+      "tm_gene_specific_c": 49.7,
+      "tm_gene_specific_nn_c": 60.8
+    },
+    "reverse": {
+      "sequence": "GCGCCTCGAGTTTATACAGTTCATCCATGCCATGG",
+      "length_nt": 35,
+      "gc_percent": 51.4,
+      "tm_full_c": 66.8,
+      "tm_gene_specific_c": 54.4,
+      "tm_gene_specific_nn_c": 62.0
+    },
+    "amplicon_length_bp": 734,
+    "three_prime_complementarity": {
+      "forward_vs_reverse": 5,
+      "reverse_vs_forward": 0,
+      "forward_self": 0,
+      "reverse_self": 6,
+      "note": "heuristic screen; >=4 nt at a 3' end warrants a proper hairpin/dimer check before ordering"
+    },
+    "note": "tm_gene_specific_nn_c is the SantaLucia nearest-neighbour estimate (50 mM Na+, 1.5 mM Mg2+, 250 nM primer, no correction) used to size the gene-specific part; tm_gene_specific_c is the basic formula for comparison."
+  },
+  "warnings": [],
+  "cloning": {
+    "vector_name": "SYNTHETIC_DEMO_VECTOR",
+    "vector_length_bp": 1561,
+    "orientation_flipped": false,
+    "stuffer_removed_bp": 30,
+    "plasmid_name": "SYNTHETIC_DEMO_VECTOR-P42212",
+    "plasmid_length_bp": 2245,
+    "insert_position_1based": [
+      1520,
+      2245
+    ],
+    "checks": {
+      "downstream_translation_after_insert": "LEHHHHHH",
+      "vector_his_tag_in_frame": true,
+      "full_length_protein_with_vector_tag_aa": 246,
+      "full_length_mw_kda": 27.95,
+      "upstream_in_frame_orf_aa": null,
+      "shine_dalgarno": {
+        "motif": "AAGGAG",
+        "spacing_nt_to_atg": 9
+      },
+      "sequencing_primer_sites": {
+        "T7 promoter primer": {
+          "position_1based": 1441,
+          "distance_to_insert_start_bp": 59
+        },
+        "T7 terminator primer (reverse strand)": {
+          "position_1based": 822,
+          "distance_from_insert_end_bp": 821
+        }
+      },
+      "digest_EcoRI_XhoI_fragments_bp": [
+        1525,
+        720
+      ]
+    },
+    "warnings": []
+  }
+}

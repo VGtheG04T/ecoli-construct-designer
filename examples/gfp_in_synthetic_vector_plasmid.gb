@@ -1,0 +1,54 @@
+LOCUS       SYNTHETIC_DEMO_V 2245 bp    DNA     circular SYN 01-JAN-2027
+DEFINITION  SYNTHETIC_DEMO_VECTOR-P42212: P42212 insert in SYNTHETIC_DEMO_VECTOR (simulated ligation, verify by sequencing)
+ACCESSION   .
+FEATURES             Location/Qualifiers
+     source          1..2245
+                     /organism="synthetic construct"
+                     /mol_type="other DNA"
+     misc_feature    1520..1525
+                     /label="EcoRI"
+     CDS             1526..2239
+                     /label="P42212"
+                     /note="codon-optimised insert; His-tag: none"
+     misc_feature    2240..2245
+                     /label="XhoI"
+ORIGIN
+        1 caccaccacc accaccactg agctgctgct gctgctgctg ctgctgctgc tgctgctgct
+       61 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      121 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      181 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      241 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      301 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      361 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      421 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      481 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      541 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      601 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      661 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      721 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      781 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg cccgctgagc aataactagc
+      841 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      901 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+      961 gctgctgctg ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct
+     1021 gctgctgctg ctgctgctgc gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1081 ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1141 ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1201 ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1261 ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1321 ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1381 ctgctgctgc tgctgctgct gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1441 taatacgact cactataggg gctgctgctg ctgctgctgc tgctgctgct gctgctgctg
+     1501 ctgctgctgc aaggagaaag aattcatgag caaaggcgaa gaactgttta ccggcgtggt
+     1561 gccgattctg gtggaactgg atggcgatgt gaacggccat aaatttagcg tgagcggcga
+     1621 aggcgaaggc gatgcgacct atggcaaact gaccctgaaa tttatttgca ccaccggcaa
+     1681 actgccggtg ccgtggccga ccctggtgac cacctttagc tatggcgtgc agtgctttag
+     1741 ccgctatccg gatcatatga aacagcatga ttttttcaaa agcgcgatgc cggaaggcta
+     1801 tgtgcaggaa cgtaccattt ttttcaaaga tgatggcaac tataaaaccc gcgcggaagt
+     1861 gaaatttgaa ggcgataccc tggtgaaccg cattgaactg aaaggcattg attttaaaga
+     1921 agatggcaac attctgggcc ataaactgga atataactat aacagccata acgtgtatat
+     1981 tatggcggat aaacagaaaa acggcattaa agtgaacttt aaaattcgcc ataacattga
+     2041 agatggcagc gtgcagctgg cggatcatta tcagcagaac accccgattg gcgatggccc
+     2101 ggtgctgctg ccggataacc attatctgag cacccagagc gcgctgagca aagatccgaa
+     2161 cgaaaaacgc gatcatatgg tgctgctgga atttgtgacc gcggcgggca ttacccatgg
+     2221 catggatgaa ctgtataaac tcgag
+//

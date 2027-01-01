@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ecoli-construct-designer"
+version = "0.2.0"
+description = "Design E. coli expression constructs from a protein sequence: codon optimisation, His-tag, restriction sites, primers, MW/pI/SDS-PAGE prediction."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+[project.scripts]
+ecoli-construct = "ecoli_construct.cli:main"
+
+[tool.setuptools]
+packages = ["ecoli_construct"]
