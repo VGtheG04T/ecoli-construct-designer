@@ -85,7 +85,7 @@ mean observed): 0–20% → 21.8% (n=54), 20–40% → 31.3% (n=186),
 (n=44). Mid-range is well calibrated; extremes regress to the mean,
 as expected.
 
-Scatter plot: `results/solubility_scatter.png`; per-protein test
+Scatter plot: `results/solubility_scatter.svg`; per-protein test
 predictions: `results/solubility_test_predictions.csv`.
 
 ## Example predictions (examples only, not validation)

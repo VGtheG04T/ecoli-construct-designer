@@ -270,6 +270,7 @@ def main() -> None:
         ax.set_xlim(-5, 105); ax.set_ylim(-5, 105)
     fig.tight_layout()
     fig.savefig(RESULTS / "solubility_scatter.png", dpi=150)
+    fig.savefig(RESULTS / "solubility_scatter.svg")
     print(f"wrote {RESULTS}/solubility_results.json, "
           "solubility_test_predictions.csv, solubility_scatter.png")
     print(json.dumps(summary, indent=2))
