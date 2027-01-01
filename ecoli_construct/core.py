@@ -125,9 +125,16 @@ def _homopolymer(prefix: str, codon: str, limit: int = 6) -> bool:
     return False
 
 
-def codon_optimise(protein: str, avoid_sites: list[str] | None = None) -> str:
-    """Greedy E. coli codon optimisation; returns CDS without stop codon."""
+def codon_optimise(protein: str, avoid_sites: list[str] | None = None,
+                   avoid_motifs: list[str] | None = None) -> str:
+    """Greedy E. coli codon optimisation; returns CDS without stop codon.
+
+    ``avoid_motifs`` are raw DNA motifs (either strand should be listed
+    explicitly) to keep out of the CDS synonymously where possible —
+    used e.g. for Golden Gate domestication (BsaI/BsmBI sites).
+    """
     motifs = [RESTRICTION_SITES[s] for s in (avoid_sites or [])]
+    motifs += [m.upper() for m in (avoid_motifs or [])]
     dna = ""
     for aa in protein:
         def score(item: tuple[str, float]) -> float:

@@ -3,3 +3,10 @@ __pycache__/
 .venv/
 dist/
 *.egg-info/
+.venv-ml/
+.tmp/
+data/raw/
+data/processed/
+data/cache/
+*.npz
+results/train_log.txt

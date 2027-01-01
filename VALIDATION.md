@@ -20,7 +20,7 @@ disulfides, ~8 Da lighter).
 
 ## Checks run by the test suite
 
-`python3 -m unittest discover -s tests` — 15 tests, all passing at v0.2:
+`python3 -m unittest discover -s tests` — 35 tests, all passing at v0.3 (15 at v0.2):
 
 - MW and pI of both reference proteins within 1 Da / 0.05 pH of the
   published values above.
@@ -42,6 +42,37 @@ disulfides, ~8 Da lighter).
   flanking enzyme rejected; upstream in-frame His6 ORF detected as a
   fusion warning; nearest-neighbour Tm ordering sanity check.
 
+## Solubility predictor
+
+Validated on a held-out, similarity-cluster-aware test split of eSOL
+— see MODEL_CARD.md for the full table (mean / physicochemical ridge
++ random forest / ESM-2 8M ridge), calibration bins and scatter
+figure (`results/`). GFP/lysozyme scores in the model card are
+examples only, not validation (neither is an eSOL training protein,
+and no wet-lab solubility was measured for them here).
+
+## Gibson / Golden Gate / Sanger / risk panel
+
+Unit tests (`tests/test_assembly.py`, `test_sanger.py`, `test_risk.py`)
+use the synthetic demo vector and synthetic reads derived from the
+example plasmid, labelled synthetic in the test files:
+
+- Gibson by enzyme and by position: CDS intact/in-frame in the
+  simulated plasmid, overlap primers match backbone ends.
+- Golden Gate: primer site/spacer/overhang construction, synonymous
+  domestication of an internal BsaI site (protein unchanged),
+  overhang fidelity warnings, assembly into a synthetic destination
+  vector (stuffer removed, CDS in frame).
+- Sanger: exact and reverse-strand synthetic reads match; a synthetic
+  point mutation is located with synonymous/nonsynonymous effect; a
+  synthetic 1 bp insertion is detected; an unrelated read is called
+  no-match; minimal .ab1 parser tested on a synthetic ABIF blob.
+- Risk panel: GFP panel structure; hydrophobic/cysteine red flags on
+  a synthetic sequence.
+
+These are software correctness checks on synthetic data, not
+evidence that assemblies will work at the bench.
+
 ## Sources
 
 - UniProtKB P42212, P00698 — https://www.uniprot.org (CC BY 4.0)
@@ -53,3 +84,8 @@ disulfides, ~8 Da lighter).
 - SantaLucia (1998), *Proc Natl Acad Sci USA* 95:1460–1465 — NN Tm
   parameters; von Ahsen et al. (2001), *Clin Chem* 47:1956–1961 — Mg2+
   monovalent-equivalent correction
+- Niwa, Kanamori, Ueda & Taguchi (2009), *Proc Natl Acad Sci USA*
+  106:4201–4206; Niwa et al. (2012), *PNAS* 109:8937–8942 — eSOL
+  solubility data (CC BY-SA 2.1 Japan via LSDB Archive)
+- Lin et al. (2023), *Science* 379:1123–1130 — ESM-2 protein language
+  model (8M variant used for frozen embeddings)

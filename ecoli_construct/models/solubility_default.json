@@ -1,0 +1,4 @@
+{
+  "model": "esm+phys",
+  "reason": "lowest train GroupKFold CV MAE among shippable ridge models: {'baseline': 19.774, 'esm': 19.889, 'esm+phys': 19.335}"
+}

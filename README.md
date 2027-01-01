@@ -1,6 +1,8 @@
 # E. coli Expression Construct Designer
 
-A small, dependency-free Python tool (v0.2) that turns a protein sequence
+[![tests](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml/badge.svg)](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml)
+
+A small Python tool (v0.3; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
 into a first-draft *E. coli* expression construct: codon-optimised coding
 sequence, optional His6 tag, flanking restriction sites, PCR primers, and
 the numbers you check after IPTG induction and purification — predicted
@@ -69,6 +71,83 @@ Checks performed against the supplied vector:
 `examples/synthetic_vector.fasta` is a **synthetic demo sequence, not a
 real plasmid** — use your own vector's verified sequence file.
 
+## Solubility prediction (v0.3)
+
+`--solubility` predicts the soluble fraction from sequence, trained on
+the public **eSOL** dataset (Niwa et al., *PNAS* 2009: solubilities of
+*E. coli* K-12 proteins in a chaperone-free cell-free system), with a
+similarity-cluster-aware held-out test set. Two ridge models ship as
+JSON weights: a physicochemical/amino-acid-composition baseline
+(stdlib-only) and a frozen **ESM-2 8M** embedding model (optional
+`[solubility]` extra: torch + fair-esm, ~30 MB weights on first use).
+`--solubility-model auto|esm|baseline`; auto uses the better held-out
+model and falls back to the baseline if torch is absent.
+
+```bash
+python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta --solubility
+python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta \
+    --solubility --solubility-model baseline   # no ML deps needed
+```
+
+Held-out test (n=626, similarity-cluster split): ESM+physicochemical
+ridge R²=0.395, MAE 19.0 points, Spearman 0.635; physicochemical
+baseline R²=0.360; ESM alone R²=0.365 (barely above baseline — see
+model card for the honest comparison). GFP example: 65.1% predicted
+soluble (moderate risk); lysozyme: 34.0% (high risk) — examples
+only, both out of training distribution.
+Full data/split/metrics/limitations/retraining: **MODEL_CARD.md**.
+It is a triage risk indicator, not a guarantee for your construct,
+host or conditions, and it has no wet-lab validation.
+
+## Gibson & Golden Gate assembly
+
+```bash
+# Gibson: linearise vector at a single-cutter site (or --gibson-position N),
+# overlap primers designed + assembled plasmid simulated
+python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta --his-tag c \
+    --assembly gibson --vector examples/synthetic_vector.fasta \
+    --gibson-enzyme EcoRI --out-prefix examples/gfp_gibson
+
+# Golden Gate: BsaI/BsmBI primer sites, domestication check,
+# overhangs read from a destination vector if supplied
+python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta --his-tag c \
+    --assembly golden-gate --gg-enzyme BsaI
+```
+
+Gibson overlaps are extended until their NN Tm reaches ~60 °C;
+junctions/frame/SD motif are checked on the simulated plasmid
+(GenBank/FASTA written with `--out-prefix`). Golden Gate checks for
+internal BsaI/BsmBI sites and removes them synonymously where
+possible, and warns on palindromic/repeated/reverse-complement
+overhangs. No ligation-fidelity matrix is modelled and
+multi-fragment assembly is not supported — see `assembly.py` docstring.
+
+## Sanger verification
+
+```bash
+python3 -m ecoli_construct \
+    --expected-plasmid examples/gfp_in_synthetic_vector_plasmid.gb \
+    --verify-reads my_reads.fasta        # or a single .ab1 file
+```
+
+Reads are aligned to the circular expected plasmid on both strands
+(seed-and-extend + banded DP); mismatches/indels are reported with
+plasmid positions and synonymous/nonsynonymous effect inside the CDS,
+with a plain verdict (matches / variant(s) found / wrong insert or no
+match). `.ab1` basecalls+qualities are parsed directly (Phred<20 ends
+trimmed); FASTA reads have no qualities, so no trimming. Heuristic
+alignment for near-identical verification, not a basecaller.
+
+## Expression risk panel
+
+`--risk-panel` gives a traffic-light checklist: solubility score,
+hydrophobic/TM-like stretch (Kyte-Doolittle window), N-terminal
+hydrophobic stretch (signal-peptide-like heuristic, **not SignalP**),
+cysteine count, rare-codon clusters, GC windows,
+homopolymers/repeats, and a 5′ mRNA structure proxy (heuristic, not
+folding). Each flag shows the measured value, threshold, implication
+and mitigation. Rules of thumb for triage, not validated predictors.
+
 ## Example output (GFP, UniProt P42212)
 
 ```
@@ -126,7 +205,7 @@ Full saved example: `examples/gfp_construct.txt` (+ `.json`, `.fasta`).
 
 ## Validation
 
-`tests/` (15 tests, `python3 -m unittest discover -s tests`)
+`tests/` (see count in VALIDATION.md; `python3 -m unittest discover -s tests`)
 checks, among other things, MW/pI of two public sequences against
 published ProtParam values — see `VALIDATION.md`:
 
@@ -148,7 +227,10 @@ Sequences are from UniProtKB (CC BY 4.0) and kept in `examples/`.
   spacing), codon-pair bias, tRNA abundance dynamics, or repeat
   avoidance beyond homopolymers. Local GC windows can still be extreme
   where the amino-acid composition forces it (see GFP example).
-- No signal-peptide, solubility, toxicity, disulfide, or PTM prediction.
+- No signal-peptide (only a labelled hydrophobic-stretch heuristic),
+  toxicity, disulfide, or PTM prediction. Solubility prediction is
+  eSOL-trained and in-silico only — see MODEL_CARD.md for held-out
+  performance and scope.
   Vector checks are only as good as the vector file you supply — the
   tool cannot verify that file matches the plasmid in your freezer.
   NdeI/NcoI flanks contain their own ATG — the tool warns, and the
@@ -162,7 +244,12 @@ Sequences are from UniProtKB (CC BY 4.0) and kept in `examples/`.
 ## Project layout
 
 ```
-ecoli_construct/   core.py (design) + vector.py (cloning simulation) + cli.py
+ecoli_construct/   core.py (design), vector.py (cloning), solubility.py,
+                   assembly.py (Gibson/Golden Gate), sanger.py, risk.py,
+                   cli.py, models/ (shipped solubility weights, JSON)
+scripts/           prepare_data.py + train_solubility.py (retraining)
+results/           solubility metrics, test predictions, scatter figure
+MODEL_CARD.md      solubility data/split/metrics/limitations
 examples/          GFP / lysozyme FASTA, synthetic demo vector,
                    saved construct + recombinant plasmid reports
 tests/             unittest suite
