@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml/badge.svg)](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml)
 
-A small Python tool (v0.5; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
+A small Python tool (v0.6; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
 into a first-draft *E. coli* expression construct: codon-optimised coding
 sequence, optional His6 tag, flanking restriction sites, PCR primers, and
 the numbers you check after IPTG induction and purification — predicted
@@ -111,6 +111,54 @@ we are near this dataset's ceiling.
 Full data/split/metrics/limitations/retraining: **MODEL_CARD.md**.
 It is a triage risk indicator, not a guarantee for your construct,
 host or conditions, and it has no wet-lab validation.
+
+### Compare with a protein you have already tested (v0.6)
+
+If you have measured the soluble fraction of a protein in your own
+lab, you can use it as a reference. The tool predicts both proteins
+with the same model, shows how far off the model was on your known
+protein, and gives a reference-adjusted estimate for the target:
+
+```bash
+python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta \
+    --solubility-model baseline \
+    --reference examples/lysozyme_P00698_mature.fasta \
+    --reference-solubility 80
+```
+
+(Illustration only: the 80% is made up for the example, and GFP and
+lysozyme are both out of training distribution and dissimilar to
+each other — the tool warns about exactly that. Output: target
+predicted 64.6%, reference predicted 54.4% vs "measured" 80%, so
+the target is predicted ~10 points more soluble than the reference;
+adjusted estimate 68.3%, full-offset estimate 90.2%.)
+
+Several references: repeat `--reference`/`--reference-solubility`
+pairs (a multi-record FASTA also works, one value per record, in
+order), or give a CSV with columns `name,sequence,solubility_percent`
+via `--references-csv refs.csv`. With several references the median
+model error (offset) is used, so one odd protein cannot dominate.
+
+Only part of the offset is applied — a shrinkage factor
+`lambda = min(0.3, n_refs/(n_refs+6))` (one reference: ~14% of its
+offset; many: at most 30%) — and the unshrunk full-offset estimate
+(`measured_ref + predicted_target - predicted_ref`) is shown too.
+Why so cautious? We simulated this on eSOL itself (frozen test
+targets, train references, out-of-fold predictions;
+`scripts/simulate_reference.py`, `results/reference_simulation.json`):
+within the same assay, adjustment did **not** help — default-model
+test MAE went from 17.88 raw to 18.04 (1 random reference), 18.20
+(3 random), 17.81 (5 most-similar references). The offset is mostly
+per-protein noise, not a shared bias. The real intended use is
+calibrating to *your* conditions (strain, temperature, assay),
+which differ from eSOL — and that benefit cannot be validated with
+public data, so no improvement is claimed. The most defensible
+outputs are the comparison itself ("predicted ~10 points more
+soluble than the protein you tested") and the model's error on a
+protein you know. Similarity to each reference (3-mer cosine, not
+identity) is reported, with warnings for very dissimilar or
+extreme-valued references. Works with `--json` (structured
+`reference_comparison` block) and with the stdlib baseline.
 
 ## Gibson & Golden Gate assembly
 

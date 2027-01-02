@@ -655,3 +655,202 @@ def predict_solubility(protein: str, model: str = "auto",
         "warnings": warnings,
         "caveats": CAVEATS,
     }
+
+
+# --- Reference-protein comparison / calibration (v0.6) -----------------
+# The user supplies protein(s) they have already tested, with measured
+# soluble %. We predict target and reference(s) with the same model,
+# show the model's error on the known protein(s), and give a
+# reference-adjusted estimate. Simulation on eSOL (same assay as
+# training) shows adjustment does NOT improve accuracy there -- the
+# offset is mostly per-protein noise (see MODEL_CARD.md and
+# results/reference_simulation.json). The intended use is calibrating
+# to the user's own lab conditions (strain/temperature/assay differ
+# from eSOL), which public data cannot validate. The adjustment is
+# therefore shrunk: only a fraction lambda of the median offset is
+# applied, lambda = min(0.3, n_refs / (n_refs + 6)), so one reference
+# moves the estimate by ~14% of its offset and even many references
+# move it by at most 30%. (Within-eSOL simulation favours lambda
+# near 0; a pure lab-shift scenario favours larger. 0.3 cap is the
+# conservative compromise; the full-offset estimate is also shown.) The unshrunk ("full offset") estimate is
+# also reported so nothing is hidden.
+
+def kmer_similarity(a: str, b: str, k: int = 3) -> float:
+    """Cosine similarity of k-mer count vectors (stdlib, 0..1).
+
+    This is a rough relatedness score, not sequence identity:
+    unrelated E. coli proteins typically score ~0.1-0.2, close
+    homologues much higher.
+    """
+    def counts(seq: str) -> dict:
+        seq = clean_protein(seq)
+        out: dict = {}
+        for i in range(len(seq) - k + 1):
+            out[seq[i:i + k]] = out.get(seq[i:i + k], 0) + 1
+        return out
+    ca, cb = counts(a), counts(b)
+    if not ca or not cb:
+        return 0.0
+    dot = sum(v * cb.get(km, 0) for km, v in ca.items())
+    na = math.sqrt(sum(v * v for v in ca.values()))
+    nb = math.sqrt(sum(v * v for v in cb.values()))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def _median(xs: list[float]) -> float:
+    s = sorted(xs)
+    mid = len(s) // 2
+    return s[mid] if len(s) % 2 else 0.5 * (s[mid - 1] + s[mid])
+
+
+def reference_shrinkage(n_refs: int) -> float:
+    """Fraction of the median reference offset actually applied."""
+    if n_refs < 1:
+        raise ValueError("need at least one reference protein")
+    return min(0.3, n_refs / (n_refs + 6.0))
+
+
+def compare_to_references(protein: str, references: list[dict],
+                          model: str = "auto",
+                          embedding_fn=None) -> dict:
+    """Compare a target with user-tested reference protein(s).
+
+    ``references``: [{"name": str, "sequence": str,
+    "measured_soluble_percent": float}, ...]. Target and references
+    are predicted with the same model (auto fallback resolved once,
+    on the target, then reused for the references).
+    """
+    if not references:
+        raise ValueError("need at least one reference protein")
+    target = predict_solubility(protein, model=model,
+                                embedding_fn=embedding_fn)
+    raw = target["predicted_soluble_percent"]
+    model_used = target["model_used"]
+    refs_out, warnings = [], []
+    for ref in references:
+        measured = float(ref["measured_soluble_percent"])
+        if not 0.0 <= measured <= 100.0:
+            raise ValueError(
+                f"reference {ref.get('name', '?')!r}: measured soluble "
+                f"percent {measured} is outside 0-100")
+        pred = predict_solubility(ref["sequence"], model=model_used,
+                                  embedding_fn=embedding_fn)
+        pred_pct = pred["predicted_soluble_percent"]
+        sim = kmer_similarity(protein, ref["sequence"])
+        entry = {
+            "name": ref.get("name") or "reference",
+            "length_aa": pred["length_aa"],
+            "measured_soluble_percent": round(measured, 1),
+            "predicted_soluble_percent": pred_pct,
+            "model_error_points": round(measured - pred_pct, 1),
+            "predicted_difference_target_minus_reference_points":
+                round(raw - pred_pct, 1),
+            "full_offset_estimate_percent":
+                round(_clip(measured + (raw - pred_pct)), 1),
+            "kmer3_similarity_to_target": round(sim, 3),
+        }
+        refs_out.append(entry)
+        if sim < 0.10:
+            warnings.append(
+                f"reference {entry['name']!r} is very dissimilar to "
+                f"the target (3-mer similarity {sim:.2f}); the "
+                "adjustment is less trustworthy")
+        if measured <= 5 or measured >= 95:
+            warnings.append(
+                f"reference {entry['name']!r} measured {measured:.0f}% "
+                "soluble (near the floor/ceiling); offsets from "
+                "extreme values transfer poorly")
+        if abs(measured - pred_pct) > 40:
+            warnings.append(
+                f"model misses reference {entry['name']!r} by "
+                f"{measured - pred_pct:+.0f} points; a miss that large "
+                "may be specific to that protein, not your conditions")
+    median_offset = _median([r["model_error_points"] for r in refs_out])
+    lam = reference_shrinkage(len(refs_out))
+    adjusted = _clip(raw + lam * median_offset)
+    full = _clip(raw + median_offset)
+    median_ref_pred = _median(
+        [r["predicted_soluble_percent"] for r in refs_out])
+    diff = raw - median_ref_pred
+    if abs(diff) < 5:
+        verdict = ("predicted about as soluble as your tested "
+                   "protein(s) (within ~5 points)")
+    elif diff > 0:
+        verdict = (f"predicted more soluble than your tested "
+                   f"protein(s), by roughly {diff:.0f} points")
+    else:
+        verdict = (f"predicted less soluble than your tested "
+                   f"protein(s), by roughly {-diff:.0f} points")
+    band, _advice = risk_band(adjusted)
+    return {
+        "target_predicted_soluble_percent": raw,
+        "model_used": model_used,
+        "references": refs_out,
+        "median_reference_offset_points": round(median_offset, 1),
+        "shrinkage_lambda": round(lam, 3),
+        "reference_adjusted_percent": round(adjusted, 1),
+        "reference_adjusted_risk_band": band,
+        "full_offset_estimate_percent": round(full, 1),
+        "verdict": verdict,
+        "warnings": warnings,
+        "caveats": [
+            "Reference adjustment is meant to calibrate to your lab "
+            "conditions (strain, temperature, assay), which differ "
+            "from the eSOL training assay. That benefit cannot be "
+            "validated with public data: in simulation within eSOL "
+            "itself, adjustment did not improve accuracy (the "
+            "offset is mostly per-protein noise), which is why only "
+            f"{lam:.0%} of the median offset is applied. Treat the "
+            "adjusted number as a rough guide, not a measurement.",
+            "3-mer similarity is a rough relatedness score, not "
+            "sequence identity; unrelated proteins score ~0.1-0.2.",
+        ],
+    }
+
+
+def parse_reference_fasta(text: str) -> list[tuple[str, str]]:
+    """Parse a (possibly multi-record) FASTA into (name, sequence)."""
+    records, name, lines = [], None, []
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if ln.startswith(">"):
+            if name is not None:
+                records.append((name, clean_protein("\n".join(lines))))
+            name = ln[1:].split()[0] if ln[1:].strip() else "reference"
+            lines = []
+        elif ln:
+            lines.append(ln)
+    if name is not None:
+        records.append((name, clean_protein("\n".join(lines))))
+    if not records:
+        raise ValueError("no FASTA record found in reference file")
+    return records
+
+
+def parse_references_csv(text: str) -> list[dict]:
+    """Parse references CSV: name,sequence,solubility_percent.
+
+    ``solubility_percent`` may also be headed
+    ``measured_soluble_percent``. Header row required.
+    """
+    import csv
+    import io
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if not rows:
+        raise ValueError("references CSV has no data rows")
+    out = []
+    for i, row in enumerate(rows, start=2):
+        keys = {k.strip().lower(): v for k, v in row.items() if k}
+        seq = keys.get("sequence")
+        val = keys.get("solubility_percent",
+                       keys.get("measured_soluble_percent"))
+        if not seq or val in (None, ""):
+            raise ValueError(
+                f"references CSV line {i}: need sequence and "
+                "solubility_percent columns")
+        out.append({
+            "name": (keys.get("name") or f"reference{i - 1}").strip(),
+            "sequence": clean_protein(seq),
+            "measured_soluble_percent": float(val),
+        })
+    return out

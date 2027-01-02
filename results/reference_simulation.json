@@ -1,0 +1,230 @@
+{
+  "description": "Reference-adjustment simulation on eSOL; shrinkage examined on train OOF, frozen test reported once at shipped lambda. Synthetic lab-shift rows are illustration, not validation.",
+  "shipped_lambda": "min(0.3, n_refs/(n_refs+6))",
+  "models": {
+    "default": {
+      "raw_train_oof": {
+        "mae": 17.63,
+        "r2": 0.52
+      },
+      "raw_test": {
+        "mae": 17.88,
+        "r2": 0.449
+      },
+      "train_oof_lambda_scan": {
+        "random1": {
+          "0.0": 17.63,
+          "0.05": 17.66,
+          "0.1": 17.72,
+          "0.25": 18.15,
+          "0.5": 19.54,
+          "1.0": 23.6
+        },
+        "random3": {
+          "0.0": 17.63,
+          "0.05": 17.64,
+          "0.1": 17.67,
+          "0.25": 17.87,
+          "0.5": 18.5,
+          "1.0": 20.69
+        },
+        "random5": {
+          "0.0": 17.63,
+          "0.05": 17.64,
+          "0.1": 17.66,
+          "0.25": 17.8,
+          "0.5": 18.23,
+          "1.0": 19.75
+        },
+        "nearest1": {
+          "0.0": 17.63,
+          "0.05": 17.62,
+          "0.1": 17.64,
+          "0.25": 17.86,
+          "0.5": 18.7,
+          "1.0": 21.66
+        },
+        "nearest3": {
+          "0.0": 17.63,
+          "0.05": 17.62,
+          "0.1": 17.61,
+          "0.25": 17.68,
+          "0.5": 18.02,
+          "1.0": 19.38
+        },
+        "nearest5": {
+          "0.0": 17.63,
+          "0.05": 17.61,
+          "0.1": 17.6,
+          "0.25": 17.63,
+          "0.5": 17.82,
+          "1.0": 18.66
+        }
+      },
+      "test_at_shipped_lambda": {
+        "random1": {
+          "lambda": 0.143,
+          "mae": 18.04,
+          "r2": 0.441
+        },
+        "random3": {
+          "lambda": 0.3,
+          "mae": 18.2,
+          "r2": 0.431
+        },
+        "random5": {
+          "lambda": 0.3,
+          "mae": 18.17,
+          "r2": 0.434
+        },
+        "nearest1": {
+          "lambda": 0.143,
+          "mae": 17.91,
+          "r2": 0.445
+        },
+        "nearest3": {
+          "lambda": 0.3,
+          "mae": 17.87,
+          "r2": 0.447
+        },
+        "nearest5": {
+          "lambda": 0.3,
+          "mae": 17.81,
+          "r2": 0.451
+        }
+      },
+      "synthetic_lab_shift_test": {
+        "shift+20": {
+          "raw": {
+            "mae": 22.97,
+            "r2": -0.084
+          },
+          "random1_adjusted_mae": 21.39,
+          "random3_adjusted_mae": 19.9,
+          "random5_adjusted_mae": 19.92
+        },
+        "shift-15": {
+          "raw": {
+            "mae": 20.38,
+            "r2": 0.269
+          },
+          "random1_adjusted_mae": 19.7,
+          "random3_adjusted_mae": 19.03,
+          "random5_adjusted_mae": 18.91
+        }
+      }
+    },
+    "baseline": {
+      "raw_train_oof": {
+        "mae": 18.11,
+        "r2": 0.5
+      },
+      "raw_test": {
+        "mae": 18.31,
+        "r2": 0.434
+      },
+      "train_oof_lambda_scan": {
+        "random1": {
+          "0.0": 18.11,
+          "0.05": 18.13,
+          "0.1": 18.19,
+          "0.25": 18.62,
+          "0.5": 20.03,
+          "1.0": 24.12
+        },
+        "random3": {
+          "0.0": 18.11,
+          "0.05": 18.12,
+          "0.1": 18.15,
+          "0.25": 18.35,
+          "0.5": 19.01,
+          "1.0": 21.27
+        },
+        "random5": {
+          "0.0": 18.11,
+          "0.05": 18.12,
+          "0.1": 18.14,
+          "0.25": 18.27,
+          "0.5": 18.72,
+          "1.0": 20.28
+        },
+        "nearest1": {
+          "0.0": 18.11,
+          "0.05": 18.08,
+          "0.1": 18.08,
+          "0.25": 18.25,
+          "0.5": 19.08,
+          "1.0": 21.97
+        },
+        "nearest3": {
+          "0.0": 18.11,
+          "0.05": 18.09,
+          "0.1": 18.08,
+          "0.25": 18.14,
+          "0.5": 18.47,
+          "1.0": 19.89
+        },
+        "nearest5": {
+          "0.0": 18.11,
+          "0.05": 18.09,
+          "0.1": 18.08,
+          "0.25": 18.09,
+          "0.5": 18.27,
+          "1.0": 19.2
+        }
+      },
+      "test_at_shipped_lambda": {
+        "random1": {
+          "lambda": 0.143,
+          "mae": 18.47,
+          "r2": 0.424
+        },
+        "random3": {
+          "lambda": 0.3,
+          "mae": 18.69,
+          "r2": 0.413
+        },
+        "random5": {
+          "lambda": 0.3,
+          "mae": 18.58,
+          "r2": 0.419
+        },
+        "nearest1": {
+          "lambda": 0.143,
+          "mae": 18.36,
+          "r2": 0.429
+        },
+        "nearest3": {
+          "lambda": 0.3,
+          "mae": 18.35,
+          "r2": 0.428
+        },
+        "nearest5": {
+          "lambda": 0.3,
+          "mae": 18.2,
+          "r2": 0.435
+        }
+      },
+      "synthetic_lab_shift_test": {
+        "shift+20": {
+          "raw": {
+            "mae": 22.84,
+            "r2": -0.079
+          },
+          "random1_adjusted_mae": 21.41,
+          "random3_adjusted_mae": 19.97,
+          "random5_adjusted_mae": 19.97
+        },
+        "shift-15": {
+          "raw": {
+            "mae": 20.83,
+            "r2": 0.244
+          },
+          "random1_adjusted_mae": 20.13,
+          "random3_adjusted_mae": 19.47,
+          "random5_adjusted_mae": 19.33
+        }
+      }
+    }
+  }
+}

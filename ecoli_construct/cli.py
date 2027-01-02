@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .core import RESTRICTION_SITES, clean_protein, design, parse_fasta
 from .vector import clone_into_vector, parse_vector
-from .solubility import predict_solubility
+from .solubility import (compare_to_references, parse_reference_fasta,
+                         parse_references_csv, predict_solubility)
 
 
 def _wrap(s: str, width: int = 60) -> str:
@@ -83,6 +84,18 @@ def main(argv: list[str] | None = None) -> int:
                     default="auto",
                     help="auto = best held-out model (ESM needs the "
                          "[solubility] extra; baseline is stdlib-only)")
+    ap.add_argument("--reference", type=Path, action="append", default=[],
+                    help="FASTA of a protein you have already tested "
+                         "(repeatable; may contain several records). "
+                         "Implies --solubility")
+    ap.add_argument("--reference-solubility", type=float, action="append",
+                    default=[],
+                    help="measured soluble %% for each --reference "
+                         "record, in order (repeatable)")
+    ap.add_argument("--references-csv", type=Path,
+                    help="CSV of tested references with columns "
+                         "name,sequence,solubility_percent. "
+                         "Implies --solubility")
     ap.add_argument("--assembly", choices=["gibson", "golden-gate"],
                     help="assembly design (Gibson needs --vector plus "
                          "--gibson-enzyme or --gibson-position; Golden "
@@ -153,10 +166,34 @@ def main(argv: list[str] | None = None) -> int:
                         flank5=args.flank5, flank3=args.flank3,
                         avoid_sites=args.avoid,
                         include_stop=not args.vector_his_tag)
+        references = []
+        for ref_path in args.reference:
+            for rname, rseq in parse_reference_fasta(
+                    ref_path.read_text()):
+                references.append({"name": rname, "sequence": rseq})
+        if references:
+            if len(args.reference_solubility) != len(references):
+                raise ValueError(
+                    f"got {len(references)} reference record(s) but "
+                    f"{len(args.reference_solubility)} "
+                    "--reference-solubility value(s); give one "
+                    "measured soluble % per reference, in order")
+            for ref, val in zip(references,
+                                args.reference_solubility):
+                ref["measured_soluble_percent"] = val
+        elif args.reference_solubility:
+            raise ValueError("--reference-solubility needs --reference")
+        if args.references_csv:
+            references += parse_references_csv(
+                args.references_csv.read_text())
         solubility = None
-        if args.solubility:
+        reference_comparison = None
+        if args.solubility or references:
             solubility = predict_solubility(protein,
                                             model=args.solubility_model)
+        if references:
+            reference_comparison = compare_to_references(
+                protein, references, model=solubility["model_used"])
         cloning = None
         if args.vector and not args.assembly:
             vname, vdna = parse_vector(args.vector.read_text())
@@ -200,6 +237,68 @@ def main(argv: list[str] | None = None) -> int:
             f"  {s['advice']}",
         ] + [f"  WARNING: {w}" for w in s["warnings"]]
           + [f"  Caveat: {c}" for c in s["caveats"]])
+    if reference_comparison:
+        report["reference_comparison"] = reference_comparison
+        rc = reference_comparison
+        lines = ["", "Comparison with your tested protein(s):",
+                 f"  Target predicted: "
+                 f"{rc['target_predicted_soluble_percent']}% soluble "
+                 f"(model: {rc['model_used']})"]
+        for r in rc["references"]:
+            lines.append(
+                f"  Reference {r['name']}: you measured "
+                f"{r['measured_soluble_percent']}%, model predicts "
+                f"{r['predicted_soluble_percent']}% "
+                f"(model error {r['model_error_points']:+} points; "
+                f"similarity to target "
+                f"{r['kmer3_similarity_to_target']})")
+            lines.append(
+                f"    Predicted difference (target - reference): "
+                f"{r['predicted_difference_target_minus_reference_points']:+} points")
+        lines += [
+            f"  Verdict: {rc['verdict']}.",
+            f"  Reference-adjusted estimate: "
+            f"{rc['reference_adjusted_percent']}% soluble "
+            f"({rc['reference_adjusted_risk_band']}; applied "
+            f"{rc['shrinkage_lambda']:.0%} of the median offset "
+            f"{rc['median_reference_offset_points']:+} points; "
+            f"full-offset estimate "
+            f"{rc['full_offset_estimate_percent']}%)",
+        ]
+        lines += [f"  WARNING: {w}" for w in rc["warnings"]]
+        lines += [f"  Caveat: {c}" for c in rc["caveats"]]
+        text += "\n" + "\n".join(lines)
+    if reference_comparison:
+        report["reference_comparison"] = reference_comparison
+        rc = reference_comparison
+        lines = ["", "Comparison with your tested protein(s):",
+                 f"  Target predicted: "
+                 f"{rc['target_predicted_soluble_percent']}% soluble "
+                 f"(model: {rc['model_used']})"]
+        for r in rc["references"]:
+            lines.append(
+                f"  Reference {r['name']}: you measured "
+                f"{r['measured_soluble_percent']}%, model predicts "
+                f"{r['predicted_soluble_percent']}% "
+                f"(model error {r['model_error_points']:+} points; "
+                f"similarity to target "
+                f"{r['kmer3_similarity_to_target']})")
+            lines.append(
+                f"    Predicted difference (target - reference): "
+                f"{r['predicted_difference_target_minus_reference_points']:+} points")
+        lines += [
+            f"  Verdict: {rc['verdict']}.",
+            f"  Reference-adjusted estimate: "
+            f"{rc['reference_adjusted_percent']}% soluble "
+            f"({rc['reference_adjusted_risk_band']}; applied "
+            f"{rc['shrinkage_lambda']:.0%} of the median offset "
+            f"{rc['median_reference_offset_points']:+} points; "
+            f"full-offset estimate "
+            f"{rc['full_offset_estimate_percent']}%)",
+        ]
+        lines += [f"  WARNING: {w}" for w in rc["warnings"]]
+        lines += [f"  Caveat: {c}" for c in rc["caveats"]]
+        text += "\n" + "\n".join(lines)
     if cloning:
         report["cloning"] = cloning.report()
         c = report["cloning"]

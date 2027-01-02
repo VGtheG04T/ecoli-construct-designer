@@ -4,14 +4,19 @@ from pathlib import Path
 
 from ecoli_construct.solubility import (
     EXTENDED_FEATURE_NAMES, FEATURE_NAMES, STRUCTURE_FEATURE_NAMES,
-    _artefact_predict, extended_sequence_features,
-    physicochemical_features, predict_solubility, risk_band,
-    structure_sequence_features,
+    _artefact_predict, compare_to_references, extended_sequence_features,
+    kmer_similarity, parse_reference_fasta, parse_references_csv,
+    physicochemical_features, predict_solubility, reference_shrinkage,
+    risk_band, structure_sequence_features,
 )
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 GFP = "".join(
     ln.strip() for ln in (EXAMPLES / "gfp_P42212.fasta").read_text()
+    .splitlines() if not ln.startswith(">"))
+LYSOZYME = "".join(
+    ln.strip()
+    for ln in (EXAMPLES / "lysozyme_P00698_mature.fasta").read_text()
     .splitlines() if not ln.startswith(">"))
 
 
@@ -123,6 +128,105 @@ class TestSolubility(unittest.TestCase):
         self.assertEqual(r["model_used"], "esm+phys")
         self.assertGreaterEqual(r["predicted_soluble_percent"], 0)
         self.assertLessEqual(r["predicted_soluble_percent"], 100)
+
+    def test_kmer_similarity(self):
+        self.assertAlmostEqual(kmer_similarity(GFP, GFP), 1.0)
+        self.assertLess(kmer_similarity(GFP, LYSOZYME), 0.10)
+
+    def test_reference_shrinkage(self):
+        self.assertAlmostEqual(reference_shrinkage(1), 1 / 7)
+        self.assertEqual(reference_shrinkage(100), 0.3)
+        with self.assertRaises(ValueError):
+            reference_shrinkage(0)
+
+    def test_single_reference_baseline_no_torch(self):
+        r = compare_to_references(
+            GFP, [{"name": "lysozyme", "sequence": LYSOZYME,
+                   "measured_soluble_percent": 80.0}],
+            model="baseline")
+        self.assertEqual(r["model_used"], "baseline")
+        ref = r["references"][0]
+        # Full-offset estimate is measured + predicted difference.
+        self.assertAlmostEqual(
+            ref["full_offset_estimate_percent"],
+            max(0.0, min(100.0, 80.0 + ref[
+                "predicted_difference_target_minus_reference_points"])),
+            places=1)
+        # Adjusted estimate is between raw and full-offset.
+        lo = min(r["target_predicted_soluble_percent"],
+                 r["full_offset_estimate_percent"])
+        hi = max(r["target_predicted_soluble_percent"],
+                 r["full_offset_estimate_percent"])
+        self.assertGreaterEqual(r["reference_adjusted_percent"], lo)
+        self.assertLessEqual(r["reference_adjusted_percent"], hi)
+        self.assertIn("soluble than your tested", r["verdict"])
+
+    def test_dissimilar_and_extreme_reference_warns(self):
+        r = compare_to_references(
+            GFP, [{"name": "lysozyme", "sequence": LYSOZYME,
+                   "measured_soluble_percent": 99.0}],
+            model="baseline")
+        self.assertTrue(any("dissimilar" in w for w in r["warnings"]))
+        self.assertTrue(any("floor/ceiling" in w
+                            for w in r["warnings"]))
+
+    def test_multiple_references_median_offset(self):
+        refs = [{"name": "a", "sequence": LYSOZYME,
+                 "measured_soluble_percent": 80.0},
+                {"name": "b", "sequence": GFP,
+                 "measured_soluble_percent": 60.0},
+                {"name": "c", "sequence": LYSOZYME,
+                 "measured_soluble_percent": 20.0}]
+        r = compare_to_references(GFP, refs, model="baseline")
+        self.assertEqual(len(r["references"]), 3)
+        self.assertEqual(r["shrinkage_lambda"], 0.3)
+        offsets = sorted(x["model_error_points"]
+                         for x in r["references"])
+        self.assertAlmostEqual(r["median_reference_offset_points"],
+                               offsets[1])
+
+    def test_reference_measured_out_of_range(self):
+        with self.assertRaises(ValueError):
+            compare_to_references(
+                GFP, [{"name": "x", "sequence": LYSOZYME,
+                       "measured_soluble_percent": 140.0}],
+                model="baseline")
+
+    def test_parse_reference_fasta_multi(self):
+        text = (EXAMPLES / "gfp_P42212.fasta").read_text() + \
+            (EXAMPLES / "lysozyme_P00698_mature.fasta").read_text()
+        records = parse_reference_fasta(text)
+        self.assertEqual([n for n, _ in records], ["P42212", "P00698"])
+        self.assertEqual(records[0][1], GFP)
+
+    def test_parse_references_csv(self):
+        text = ("name,sequence,solubility_percent\n"
+                f"lys,{LYSOZYME},80\n")
+        refs = parse_references_csv(text)
+        self.assertEqual(refs[0]["name"], "lys")
+        self.assertEqual(refs[0]["measured_soluble_percent"], 80.0)
+        with self.assertRaises(ValueError):
+            parse_references_csv("name,sequence\nx,ACDE\n")
+
+    def test_cli_reference_json(self):
+        import contextlib
+        import io
+        import json as json_mod
+        from ecoli_construct.cli import main
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = main(["--fasta", str(EXAMPLES / "gfp_P42212.fasta"),
+                         "--solubility-model", "baseline",
+                         "--reference",
+                         str(EXAMPLES / "lysozyme_P00698_mature.fasta"),
+                         "--reference-solubility", "80", "--json"])
+        self.assertEqual(code, 0)
+        report = json_mod.loads(buf.getvalue())
+        rc = report["reference_comparison"]
+        self.assertEqual(rc["references"][0]["measured_soluble_percent"],
+                         80.0)
+        self.assertIn("reference_adjusted_percent", rc)
+        self.assertIn("verdict", rc)
 
 
 if __name__ == "__main__":

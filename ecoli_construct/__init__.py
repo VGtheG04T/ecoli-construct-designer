@@ -1,3 +1,3 @@
-"""E. coli expression construct designer (v0.4)."""
+"""E. coli expression construct designer (v0.6)."""
 
-__version__ = "0.4.0"
+__version__ = "0.6.0"

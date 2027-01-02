@@ -301,6 +301,48 @@ Note the sequence-feature models score lysozyme much higher than the
 ESM-only model does; that disagreement itself flags an
 out-of-distribution input.
 
+## Reference-protein comparison (v0.6)
+
+Users can supply protein(s) they have already tested, with measured
+soluble %, via `--reference`/`--reference-solubility` or
+`--references-csv`. Target and references are predicted with the
+same model; output includes each reference's predicted vs measured
+(model error), the predicted target-minus-reference difference, a
+3-mer-cosine similarity to the target (rough relatedness, not
+identity; unrelated *E. coli* proteins score ~0.1-0.2), warnings for
+very dissimilar (similarity <0.10) or extreme (<=5% or >=95%)
+references, and a reference-adjusted estimate. With several
+references the median offset is used (robust to one outlier; no
+slope is fitted, which would overfit 2-3 points). Only a shrunk
+fraction of the offset is applied:
+`lambda = min(0.3, n_refs/(n_refs+6))`; the full-offset estimate
+`measured_ref + pred_target - pred_ref` is also reported.
+
+Honest validation (`scripts/simulate_reference.py`,
+`results/reference_simulation.json`): shrinkage was examined on
+train out-of-fold simulation (OOF predictions, so reference errors
+are not in-sample), frozen test reported once at the shipped
+lambda, references drawn from train (same-cluster excluded for
+nearest-reference train targets). Within eSOL — the same assay the
+model was trained on — adjustment does **not** improve accuracy:
+default test MAE 17.88 raw vs 18.04 (1 random reference), 18.20
+(3 random), 18.17 (5 random), 17.91 (1 nearest), 17.87 (3 nearest),
+17.81 (5 nearest); R² 0.449 raw vs 0.431-0.451 adjusted. Baseline
+is similar (18.31 raw; 18.20-18.69 adjusted). The train-OOF lambda
+scan favours lambda near 0 for random references and ~0.05-0.1 for
+nearest references. Conclusion: within one assay the reference
+offset is mostly per-protein noise. The feature's intended benefit
+is calibration to a user's own lab conditions (strain, temperature,
+assay), which differ from eSOL; **that cannot be validated with
+public data and no improvement is claimed**. A synthetic lab-shift
+illustration (user assay reads a constant +20/-15 points vs eSOL
+for references and target alike) is in the results file — under
+that assumption adjustment recovers part of the shift (e.g. +20:
+raw MAE 22.97, 3-reference adjusted 19.90) — but it is an
+illustration of the mechanism, not evidence. The lambda cap of 0.3
+is the conservative compromise between the within-assay optimum
+(~0) and the lab-shift scenario (larger).
+
 ## Limitations
 
 - Trained on *E. coli* proteins in a **chaperone-free cell-free**
