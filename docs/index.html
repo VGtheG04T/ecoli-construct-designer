@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E. coli solubility predictor — construct designer</title>
+<meta name="description" content="Predict E. coli protein solubility in your browser. Runs fully client-side; no sequence leaves your device.">
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0;
+         line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .sub { opacity: .8; margin-top: 0; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 150px;
+             font-family: ui-monospace, monospace; font-size: .85rem;
+             padding: 10px; border-radius: 8px; }
+  button { font-size: 1rem; padding: 10px 18px; border-radius: 8px;
+           border: 0; cursor: pointer; margin: 10px 8px 10px 0; }
+  #predict { background: #2456a6; color: #fff; }
+  #predict:disabled { opacity: .5; cursor: wait; }
+  #example { background: transparent; border: 1px solid #888;
+             color: inherit; }
+  #status { font-size: .9rem; opacity: .85; }
+  .card { border: 1px solid #8886; border-radius: 12px;
+          padding: 16px; margin-top: 16px; }
+  .score { font-size: 2.2rem; font-weight: 700; }
+  .band { font-weight: 600; text-transform: capitalize; }
+  .error { color: #c0392b; font-weight: 600; }
+  .small { font-size: .88rem; opacity: .85; }
+  svg { max-width: 100%; height: auto; background: #fff;
+        border-radius: 8px; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1><i>E. coli</i> solubility predictor</h1>
+  <p class="sub">Paste a protein sequence (raw or FASTA). Everything
+  runs <strong>in your browser</strong> — no server, your sequence
+  never leaves this device.</p>
+
+  <textarea id="seq" placeholder="Paste protein sequence or FASTA here (20 standard amino acids)…"
+    aria-label="Protein sequence"></textarea>
+  <div>
+    <button id="predict" disabled>Predict solubility</button>
+    <button id="example" type="button">Load GFP example</button>
+    <span id="status">Loading Python runtime (Pyodide)…</span>
+  </div>
+
+  <div id="result" aria-live="polite"></div>
+
+  <div class="card small">
+    <strong>What this is.</strong> The web version runs the tool's
+    dependency-free <em>baseline</em> model (sequence features only,
+    held-out R² = 0.434, MAE ≈ 18 points) — the exact same Python
+    code and model artefact as the CLI, executed client-side with
+    Pyodide. The CLI's default ESM-2 blend is a bit better
+    (R² = 0.449) but needs torch, so it is not used here.
+    <ul>
+      <li>Trained on <i>E. coli</i> K-12 proteins in a chaperone-free
+      cell-free system (eSOL, Niwa et al. 2009) — not recombinant
+      expression in living cells.</li>
+      <li>A triage risk indicator, not a guarantee for your
+      construct, host, tag or conditions. No wet-lab validation.</li>
+      <li>Membrane / disulfide-rich secreted proteins are out of
+      scope; the score may be meaningless for them.</li>
+      <li>Hotspot track is a heuristic (hydropathy + beta
+      propensity window), not TANGO/AGGRESCAN, and is
+      structure-blind: buried core residues score high.</li>
+    </ul>
+    Full tool (construct design, cloning checks, batch ranking,
+    mutation scan, Sanger verification):
+    <a href="https://github.com/VGtheG04T/ecoli-construct-designer">github.com/VGtheG04T/ecoli-construct-designer</a>
+    · <a href="https://github.com/VGtheG04T/ecoli-construct-designer/blob/main/MODEL_CARD.md">model card</a>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+const GFP = "MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTLVTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDGNYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKVNFKIRHNIEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLEFVTAAGITHGMDELYK";
+const FILES = [
+  "app/ecoli_construct/__init__.py",
+  "app/ecoli_construct/core.py",
+  "app/ecoli_construct/solubility.py",
+  "app/ecoli_construct/hotspots.py",
+  "app/ecoli_construct/models/solubility_baseline.json",
+  "app/ecoli_construct/models/uncertainty.json",
+];
+const statusEl = document.getElementById("status");
+const predictBtn = document.getElementById("predict");
+const resultEl = document.getElementById("result");
+let pyodide = null;
+
+async function init() {
+  try {
+    pyodide = await loadPyodide();
+    for (const rel of FILES) {
+      const resp = await fetch(rel);
+      if (!resp.ok) throw new Error("could not load " + rel);
+      const text = await resp.text();
+      const path = "/" + rel;
+      pyodide.FS.mkdirTree(path.slice(0, path.lastIndexOf("/")));
+      pyodide.FS.writeFile(path, text);
+    }
+    pyodide.runPython(`
+import sys, json
+sys.path.insert(0, "/app")
+from ecoli_construct.solubility import predict_solubility
+from ecoli_construct.hotspots import aggregation_hotspots, hotspots_svg
+from ecoli_construct.core import clean_protein
+
+def web_predict(raw):
+    seq = clean_protein(raw)
+    sol = predict_solubility(seq, model="baseline")
+    try:
+        hot = aggregation_hotspots(seq)
+        svg = hotspots_svg(seq, hot)
+    except ValueError:
+        hot, svg = None, ""
+    return json.dumps({"solubility": sol, "hotspots": hot,
+                       "hotspot_svg": svg})
+`);
+    statusEl.textContent = "Ready — runs locally in your browser.";
+    predictBtn.disabled = false;
+  } catch (err) {
+    statusEl.innerHTML = '<span class="error">Failed to load: ' +
+      err.message + "</span>";
+  }
+}
+
+function firstRecord(text) {
+  // Keep only the first FASTA record, if any.
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let seenHeader = false;
+  for (const ln of lines) {
+    if (ln.trim().startsWith(">")) {
+      if (seenHeader || out.length) break;
+      seenHeader = true;
+      continue;
+    }
+    out.push(ln);
+  }
+  return out.join("\n");
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+    "'": "&#39;"}[c]));
+}
+
+predictBtn.addEventListener("click", () => {
+  const raw = firstRecord(document.getElementById("seq").value);
+  if (!raw.trim()) {
+    resultEl.innerHTML = '<div class="card error">Paste a sequence first.</div>';
+    return;
+  }
+  predictBtn.disabled = true;
+  statusEl.textContent = "Predicting…";
+  // Let the status paint before the (fast) synchronous compute.
+  setTimeout(() => {
+    try {
+      const out = JSON.parse(
+        pyodide.globals.get("web_predict")(raw));
+      const s = out.solubility;
+      let html = '<div class="card">' +
+        '<div class="score">' + s.predicted_soluble_percent +
+        '% soluble</div>' +
+        '<div>80% interval ' + s.interval_80_percent[0] + '–' +
+        s.interval_80_percent[1] + '% · <span class="band">' +
+        esc(s.risk_band) + '</span> · ' + s.length_aa +
+        ' aa · baseline model</div>' +
+        '<p>' + esc(s.advice) + '</p>';
+      for (const w of s.warnings) {
+        html += '<p class="error">Warning: ' + esc(w) + '</p>';
+      }
+      if (out.hotspots) {
+        html += '<h3>Aggregation hotspots (heuristic)</h3>' +
+          out.hotspot_svg;
+        if (out.hotspots.regions.length) {
+          html += '<ul>' + out.hotspots.regions.map(r =>
+            '<li>' + r.start + '–' + r.end + ' ' +
+            esc(r.sequence) + ' (peak ' + r.peak_window_score +
+            ')</li>').join("") + '</ul>';
+        } else {
+          html += '<p>No region above threshold.</p>';
+        }
+      }
+      html += '<div class="small">' +
+        s.caveats.map(c => '<p>' + esc(c) + '</p>').join("") +
+        '</div></div>';
+      resultEl.innerHTML = html;
+      statusEl.textContent = "Done — computed locally.";
+    } catch (err) {
+      const msg = String(err.message || err).split("\n")
+        .filter(l => l.includes("ValueError") || l.includes("error"))
+        .pop() || String(err.message || err);
+      resultEl.innerHTML = '<div class="card error">' +
+        esc(msg.replace(/^.*ValueError: /, "")) + '</div>';
+      statusEl.textContent = "Ready — runs locally in your browser.";
+    } finally {
+      predictBtn.disabled = false;
+    }
+  }, 30);
+});
+
+document.getElementById("example").addEventListener("click", () => {
+  document.getElementById("seq").value =
+    ">P42212 GFP (UniProtKB, CC BY 4.0) example\n" + GFP;
+});
+
+init();
+</script>
+</body>
+</html>

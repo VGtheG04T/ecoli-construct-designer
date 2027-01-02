@@ -1,0 +1,58 @@
+{
+  "method": "conformal-style 80% interval: half-width = 80% conformal quantile of |residual| on train out-of-fold predictions, by predicted-value band",
+  "level": 0.8,
+  "bands": [
+    [
+      0,
+      20
+    ],
+    [
+      20,
+      40
+    ],
+    [
+      40,
+      60
+    ],
+    [
+      60,
+      80
+    ],
+    [
+      80,
+      100
+    ]
+  ],
+  "models": {
+    "esm+phys": {
+      "half_widths_points": [
+        14.2,
+        23.8,
+        35.6,
+        30.8,
+        16.5
+      ],
+      "test_coverage": 0.791
+    },
+    "baseline": {
+      "half_widths_points": [
+        14.2,
+        24.1,
+        36.4,
+        30.4,
+        17.7
+      ],
+      "test_coverage": 0.799
+    },
+    "esm": {
+      "half_widths_points": [
+        21.8,
+        26.5,
+        36.7,
+        34.3,
+        19.5
+      ],
+      "test_coverage": 0.818
+    }
+  }
+}
