@@ -20,7 +20,7 @@ disulfides, ~8 Da lighter).
 
 ## Checks run by the test suite
 
-`python3 -m unittest discover -s tests` — 35 tests, all passing at v0.3 (15 at v0.2):
+`python3 -m unittest discover -s tests` — 40 tests, all passing at v0.4 (35 at v0.3, 15 at v0.2):
 
 - MW and pI of both reference proteins within 1 Da / 0.05 pH of the
   published values above.
@@ -45,9 +45,10 @@ disulfides, ~8 Da lighter).
 ## Solubility predictor
 
 Validated on a held-out, similarity-cluster-aware test split of eSOL
-— see MODEL_CARD.md for the full table (mean / physicochemical ridge
-+ random forest / ESM-2 8M ridge), calibration bins and scatter
-figure (`results/`). GFP/lysozyme scores in the model card are
+— see MODEL_CARD.md for the full table (shipped SVR/gradient-boosting
+ensembles vs the v0.3 ridge models), calibration bins, scatter
+figure and the full candidate-experiment table (`results/`). Model
+selection was by train-split GroupKFold CV only. GFP/lysozyme scores in the model card are
 examples only, not validation (neither is an eSOL training protein,
 and no wet-lab solubility was measured for them here).
 

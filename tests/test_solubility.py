@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 from ecoli_construct.solubility import (
-    FEATURE_NAMES, physicochemical_features, predict_solubility, risk_band,
+    EXTENDED_FEATURE_NAMES, FEATURE_NAMES, _artefact_predict,
+    extended_sequence_features, physicochemical_features,
+    predict_solubility, risk_band,
 )
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -46,6 +48,57 @@ class TestSolubility(unittest.TestCase):
     def test_short_sequence_warns(self):
         r = predict_solubility("MSKGEELFTG", model="baseline")
         self.assertTrue(any("short" in w for w in r["warnings"]))
+
+    def test_extended_features_shape_and_finite(self):
+        feats = extended_sequence_features(GFP)
+        self.assertEqual(len(feats), len(EXTENDED_FEATURE_NAMES))
+        self.assertTrue(all(f == f and abs(f) != float("inf")
+                            for f in feats))
+        # Grouped dipeptide fractions sum to 1.
+        self.assertAlmostEqual(sum(feats[:36]), 1.0, places=6)
+        short = extended_sequence_features("MSKGEELFTG")
+        self.assertEqual(len(short), len(EXTENDED_FEATURE_NAMES))
+
+    def test_svr_artefact_inference(self):
+        # One support vector at the (standardised) origin.
+        n = len(FEATURE_NAMES) + len(EXTENDED_FEATURE_NAMES)
+        art = {"kind": "svr", "feature_set": "phys2", "gamma": 0.001,
+               "feature_mean": [0.0] * n, "feature_scale": [1.0] * n,
+               "support_vectors": [[0.0] * n], "dual_coef": [10.0],
+               "intercept": 40.0, "model": "baseline"}
+        score = _artefact_predict(art, GFP)
+        self.assertGreater(score, 40.0)
+        self.assertLessEqual(score, 50.0)
+
+    def test_hgb_artefact_inference(self):
+        art = {"kind": "hgb", "feature_set": "phys2",
+               "baseline_prediction": 42.0,
+               "trees": [[[0, 0.05, 1, 2, 0.0],
+                          [-1, 0.0, 0, 0, -5.0],
+                          [-1, 0.0, 0, 0, 5.0]]],
+               "model": "baseline"}
+        self.assertIn(_artefact_predict(art, GFP), (37.0, 47.0))
+
+    def test_ensemble_artefact_inference(self):
+        n = len(FEATURE_NAMES) + len(EXTENDED_FEATURE_NAMES)
+        svr = {"kind": "svr", "feature_set": "phys2", "gamma": 0.001,
+               "weight": 0.5, "feature_mean": [0.0] * n,
+               "feature_scale": [1.0] * n,
+               "support_vectors": [[0.0] * n], "dual_coef": [0.0],
+               "intercept": 60.0, "model": "baseline"}
+        hgb = {"kind": "hgb", "feature_set": "phys2", "weight": 0.5,
+               "baseline_prediction": 40.0, "trees": [],
+               "model": "baseline"}
+        art = {"kind": "ensemble", "components": [svr, hgb],
+               "model": "baseline"}
+        self.assertAlmostEqual(_artefact_predict(art, GFP), 50.0)
+
+    def test_esm_phys_prediction_with_stub_embedding(self):
+        r = predict_solubility(GFP, model="esm+phys",
+                               embedding_fn=lambda seq: [0.0] * 320)
+        self.assertEqual(r["model_used"], "esm+phys")
+        self.assertGreaterEqual(r["predicted_soluble_percent"], 0)
+        self.assertLessEqual(r["predicted_soluble_percent"], 100)
 
 
 if __name__ == "__main__":

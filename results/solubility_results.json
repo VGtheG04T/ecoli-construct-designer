@@ -1,91 +1,86 @@
 {
   "test_n": 626,
   "train_n": 2502,
+  "esm_size": "8m",
   "models": {
     "mean": {
-      "r2": -0.0,
-      "mae_percent": 27.27,
-      "spearman": NaN
-    },
-    "ridge[physicochemical]": {
-      "r2": 0.36,
-      "mae_percent": 19.81,
-      "spearman": 0.6023,
-      "alpha": 0.1,
-      "cv_mae_by_alpha": {
-        "0.1": 19.774,
-        "1": 19.775,
-        "10": 19.792,
-        "100": 19.958,
-        "1000": 21.007,
-        "10000": 25.347
+      "test": {
+        "r2": -0.0,
+        "mae_percent": 27.27,
+        "spearman": null
       }
     },
-    "ridge[esm2_8m]": {
-      "r2": 0.365,
-      "mae_percent": 19.56,
-      "spearman": 0.6069,
-      "alpha": 100,
-      "cv_mae_by_alpha": {
-        "0.1": 20.66,
-        "1": 20.637,
-        "10": 20.451,
-        "100": 19.889,
-        "1000": 20.12,
-        "10000": 22.447
+    "baseline": {
+      "description": "0.5*RBF-SVR + 0.5*gradient boosting on 103 sequence/physicochemical features (stdlib only)",
+      "cv": {
+        "r2": 0.4931,
+        "mae_percent": 18.25,
+        "spearman": 0.6992
+      },
+      "test": {
+        "r2": 0.417,
+        "mae_percent": 18.57,
+        "spearman": 0.6368
       }
     },
-    "ridge[esm2_8m+physicochemical]": {
-      "r2": 0.395,
-      "mae_percent": 19.0,
-      "spearman": 0.6347,
-      "alpha": 100,
-      "cv_mae_by_alpha": {
-        "0.1": 20.113,
-        "1": 20.09,
-        "10": 19.912,
-        "100": 19.335,
-        "1000": 19.388,
-        "10000": 21.714
+    "esm": {
+      "description": "ridge on ESM-2 8m mean-pooled embedding",
+      "cv": {
+        "r2": 0.409,
+        "mae_percent": 19.89,
+        "spearman": 0.6479
+      },
+      "test": {
+        "r2": 0.365,
+        "mae_percent": 19.56,
+        "spearman": 0.6069
       }
     },
-    "random_forest[physicochemical]": {
-      "r2": 0.3866,
-      "mae_percent": 19.7,
-      "spearman": 0.6055
+    "esm+phys": {
+      "description": "0.6*RBF-SVR on ESM-2 8m embedding + 103 sequence features, 0.4*gradient boosting on sequence features",
+      "cv": {
+        "r2": 0.5123,
+        "mae_percent": 17.77,
+        "spearman": 0.7172
+      },
+      "test": {
+        "r2": 0.4336,
+        "mae_percent": 18.14,
+        "spearman": 0.6543
+      }
     }
   },
   "default_model": "esm+phys",
   "calibration_bins_default": [
     {
       "predicted_bin": "0-20",
-      "n": 60,
-      "mean_predicted": 11.6,
-      "mean_observed": 18.8
+      "n": 66,
+      "mean_predicted": 14.3,
+      "mean_observed": 19.3
     },
     {
       "predicted_bin": "20-40",
-      "n": 188,
-      "mean_predicted": 30.7,
-      "mean_observed": 31.1
+      "n": 217,
+      "mean_predicted": 30.3,
+      "mean_observed": 32.6
     },
     {
       "predicted_bin": "40-60",
-      "n": 198,
-      "mean_predicted": 49.9,
-      "mean_observed": 50.3
+      "n": 162,
+      "mean_predicted": 49.7,
+      "mean_observed": 51.9
     },
     {
       "predicted_bin": "60-80",
-      "n": 129,
-      "mean_predicted": 68.8,
-      "mean_observed": 70.5
+      "n": 126,
+      "mean_predicted": 69.2,
+      "mean_observed": 70.0
     },
     {
       "predicted_bin": "80-100",
-      "n": 51,
-      "mean_predicted": 90.9,
-      "mean_observed": 82.4
+      "n": 55,
+      "mean_predicted": 89.6,
+      "mean_observed": 84.3
     }
   ]
 }

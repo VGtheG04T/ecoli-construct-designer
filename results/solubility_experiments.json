@@ -1,0 +1,939 @@
+{
+  "train_n": 2502,
+  "test_n": 626,
+  "selection": "5-fold GroupKFold CV MAE on train; test reported once per candidate",
+  "candidates": {
+    "ridge[phys] alpha=0.1 (current baseline)": {
+      "cv": {
+        "r2": 0.4399,
+        "mae": 19.77,
+        "spearman": 0.6765
+      },
+      "test": {
+        "r2": 0.36,
+        "mae": 19.81,
+        "spearman": 0.6023
+      }
+    },
+    "ridge[esm8m+phys] alpha=100 (current default)": {
+      "cv": {
+        "r2": 0.437,
+        "mae": 19.34,
+        "spearman": 0.6695
+      },
+      "test": {
+        "r2": 0.395,
+        "mae": 19.0,
+        "spearman": 0.6347
+      }
+    },
+    "ridge[phys2] alpha=0.3": {
+      "cv": {
+        "r2": 0.4397,
+        "mae": 19.66,
+        "spearman": 0.6721
+      },
+      "test": {
+        "r2": 0.3656,
+        "mae": 19.47,
+        "spearman": 0.6092
+      }
+    },
+    "ridge[phys2] alpha=1": {
+      "cv": {
+        "r2": 0.4391,
+        "mae": 19.67,
+        "spearman": 0.6714
+      },
+      "test": {
+        "r2": 0.365,
+        "mae": 19.48,
+        "spearman": 0.608
+      }
+    },
+    "ridge[phys2] alpha=3": {
+      "cv": {
+        "r2": 0.439,
+        "mae": 19.68,
+        "spearman": 0.6711
+      },
+      "test": {
+        "r2": 0.3653,
+        "mae": 19.48,
+        "spearman": 0.6075
+      }
+    },
+    "ridge[phys2] alpha=10": {
+      "cv": {
+        "r2": 0.4387,
+        "mae": 19.7,
+        "spearman": 0.6709
+      },
+      "test": {
+        "r2": 0.3662,
+        "mae": 19.47,
+        "spearman": 0.6072
+      }
+    },
+    "ridge[phys2] alpha=100": {
+      "cv": {
+        "r2": 0.4381,
+        "mae": 19.79,
+        "spearman": 0.67
+      },
+      "test": {
+        "r2": 0.3695,
+        "mae": 19.47,
+        "spearman": 0.6092
+      }
+    },
+    "ridge[phys3+dipep400] alpha=10": {
+      "cv": {
+        "r2": 0.3709,
+        "mae": 20.34,
+        "spearman": 0.6262
+      },
+      "test": {
+        "r2": 0.3056,
+        "mae": 20.3,
+        "spearman": 0.5771
+      }
+    },
+    "ridge[phys3+dipep400] alpha=100": {
+      "cv": {
+        "r2": 0.3858,
+        "mae": 20.19,
+        "spearman": 0.634
+      },
+      "test": {
+        "r2": 0.3133,
+        "mae": 20.28,
+        "spearman": 0.5793
+      }
+    },
+    "ridge[phys3+dipep400] alpha=1000": {
+      "cv": {
+        "r2": 0.4263,
+        "mae": 20.03,
+        "spearman": 0.6628
+      },
+      "test": {
+        "r2": 0.3514,
+        "mae": 19.96,
+        "spearman": 0.6007
+      }
+    },
+    "ridge[esm8m+phys] alpha=300": {
+      "cv": {
+        "r2": 0.4544,
+        "mae": 19.17,
+        "spearman": 0.6815
+      },
+      "test": {
+        "r2": 0.4084,
+        "mae": 18.87,
+        "spearman": 0.6397
+      }
+    },
+    "ridge[esm8m+phys] alpha=1000": {
+      "cv": {
+        "r2": 0.4578,
+        "mae": 19.39,
+        "spearman": 0.6874
+      },
+      "test": {
+        "r2": 0.4114,
+        "mae": 19.02,
+        "spearman": 0.6402
+      }
+    },
+    "ridge[esm8m+phys2] alpha=100": {
+      "cv": {
+        "r2": 0.432,
+        "mae": 19.39,
+        "spearman": 0.6665
+      },
+      "test": {
+        "r2": 0.3935,
+        "mae": 18.82,
+        "spearman": 0.6345
+      }
+    },
+    "ridge[esm8m+phys2] alpha=300": {
+      "cv": {
+        "r2": 0.4538,
+        "mae": 19.14,
+        "spearman": 0.6807
+      },
+      "test": {
+        "r2": 0.4072,
+        "mae": 18.71,
+        "spearman": 0.6407
+      }
+    },
+    "ridge[esm8m+phys2] alpha=1000": {
+      "cv": {
+        "r2": 0.466,
+        "mae": 19.17,
+        "spearman": 0.6917
+      },
+      "test": {
+        "r2": 0.4152,
+        "mae": 18.78,
+        "spearman": 0.6439
+      }
+    },
+    "ridge[esm8m+phys2] alpha=3000": {
+      "cv": {
+        "r2": 0.4588,
+        "mae": 19.63,
+        "spearman": 0.6944
+      },
+      "test": {
+        "r2": 0.4099,
+        "mae": 19.19,
+        "spearman": 0.6409
+      }
+    },
+    "hgb[phys]": {
+      "cv": {
+        "r2": 0.4387,
+        "mae": 19.16,
+        "spearman": 0.6619
+      },
+      "test": {
+        "r2": 0.385,
+        "mae": 19.07,
+        "spearman": 0.6167
+      }
+    },
+    "hgb[phys2]": {
+      "cv": {
+        "r2": 0.4614,
+        "mae": 18.91,
+        "spearman": 0.6734
+      },
+      "test": {
+        "r2": 0.3838,
+        "mae": 19.19,
+        "spearman": 0.6052
+      }
+    },
+    "hgb[phys2] lr0.03 iter500": {
+      "cv": {
+        "r2": 0.473,
+        "mae": 18.67,
+        "spearman": 0.6817
+      },
+      "test": {
+        "r2": 0.39,
+        "mae": 19.11,
+        "spearman": 0.6076
+      }
+    },
+    "hgb[phys2] leaf15": {
+      "cv": {
+        "r2": 0.4627,
+        "mae": 18.92,
+        "spearman": 0.6744
+      },
+      "test": {
+        "r2": 0.3824,
+        "mae": 19.18,
+        "spearman": 0.6051
+      }
+    },
+    "hgb[phys2] minleaf10": {
+      "cv": {
+        "r2": 0.4651,
+        "mae": 18.8,
+        "spearman": 0.6764
+      },
+      "test": {
+        "r2": 0.37,
+        "mae": 19.39,
+        "spearman": 0.5921
+      }
+    },
+    "hgb[phys2] minleaf40 l2=10": {
+      "cv": {
+        "r2": 0.466,
+        "mae": 18.81,
+        "spearman": 0.6788
+      },
+      "test": {
+        "r2": 0.3801,
+        "mae": 19.21,
+        "spearman": 0.6021
+      }
+    },
+    "gbm[phys2] depth2": {
+      "cv": {
+        "r2": 0.4695,
+        "mae": 18.76,
+        "spearman": 0.6827
+      },
+      "test": {
+        "r2": 0.382,
+        "mae": 19.4,
+        "spearman": 0.6028
+      }
+    },
+    "rf[phys2]": {
+      "cv": {
+        "r2": 0.4559,
+        "mae": 19.57,
+        "spearman": 0.6756
+      },
+      "test": {
+        "r2": 0.3935,
+        "mae": 19.51,
+        "spearman": 0.6042
+      }
+    },
+    "extratrees[phys2]": {
+      "cv": {
+        "r2": 0.4637,
+        "mae": 19.52,
+        "spearman": 0.6833
+      },
+      "test": {
+        "r2": 0.3965,
+        "mae": 19.55,
+        "spearman": 0.6089
+      }
+    },
+    "krr-rbf[phys2] a=1 g=0.01": {
+      "cv": {
+        "r2": 0.3406,
+        "mae": 20.8,
+        "spearman": 0.6064
+      },
+      "test": {
+        "r2": 0.3262,
+        "mae": 19.98,
+        "spearman": 0.5748
+      }
+    },
+    "krr-rbf[esm8m+phys] a=1 g=0.001": {
+      "cv": {
+        "r2": 0.4666,
+        "mae": 18.99,
+        "spearman": 0.6929
+      },
+      "test": {
+        "r2": 0.4118,
+        "mae": 18.91,
+        "spearman": 0.641
+      }
+    },
+    "krr-rbf[esm8m+phys] a=0.3 g=0.003": {
+      "cv": {
+        "r2": 0.3998,
+        "mae": 19.64,
+        "spearman": 0.6488
+      },
+      "test": {
+        "r2": 0.3436,
+        "mae": 19.57,
+        "spearman": 0.6059
+      }
+    },
+    "svr[phys2] C=30 g=0.01 eps5": {
+      "cv": {
+        "r2": 0.4734,
+        "mae": 18.72,
+        "spearman": 0.6899
+      },
+      "test": {
+        "r2": 0.4113,
+        "mae": 19.01,
+        "spearman": 0.6325
+      }
+    },
+    "svr[esm8m+phys] C=30 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.483,
+        "mae": 18.27,
+        "spearman": 0.7016
+      },
+      "test": {
+        "r2": 0.4159,
+        "mae": 18.52,
+        "spearman": 0.6458
+      }
+    },
+    "svr[esm8m+phys] C=10 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.4711,
+        "mae": 18.86,
+        "spearman": 0.6947
+      },
+      "test": {
+        "r2": 0.4136,
+        "mae": 18.88,
+        "spearman": 0.6402
+      }
+    },
+    "svr[esm8m+phys] C=100 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.472,
+        "mae": 18.34,
+        "spearman": 0.6958
+      },
+      "test": {
+        "r2": 0.3907,
+        "mae": 18.82,
+        "spearman": 0.6346
+      }
+    },
+    "svr[esm8m+phys] C=30 g=0.0005 eps5": {
+      "cv": {
+        "r2": 0.4767,
+        "mae": 18.57,
+        "spearman": 0.698
+      },
+      "test": {
+        "r2": 0.4107,
+        "mae": 18.71,
+        "spearman": 0.6433
+      }
+    },
+    "svr[esm8m+phys] C=30 g=0.002 eps5": {
+      "cv": {
+        "r2": 0.4797,
+        "mae": 18.36,
+        "spearman": 0.6992
+      },
+      "test": {
+        "r2": 0.4015,
+        "mae": 18.79,
+        "spearman": 0.6349
+      }
+    },
+    "svr[esm8m+phys2] C=30 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.4943,
+        "mae": 18.06,
+        "spearman": 0.7081
+      },
+      "test": {
+        "r2": 0.4281,
+        "mae": 18.23,
+        "spearman": 0.6558
+      }
+    },
+    "svr[phys2] C=10 g=0.01 eps5": {
+      "cv": {
+        "r2": 0.4749,
+        "mae": 18.81,
+        "spearman": 0.6897
+      },
+      "test": {
+        "r2": 0.4171,
+        "mae": 18.91,
+        "spearman": 0.6345
+      }
+    },
+    "svr[phys2] C=100 g=0.01 eps5": {
+      "cv": {
+        "r2": 0.441,
+        "mae": 19.38,
+        "spearman": 0.6691
+      },
+      "test": {
+        "r2": 0.3592,
+        "mae": 20.04,
+        "spearman": 0.5938
+      }
+    },
+    "svr[esm8m+phys2] C=20 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.496,
+        "mae": 18.1,
+        "spearman": 0.7096
+      },
+      "test": {
+        "r2": 0.4299,
+        "mae": 18.3,
+        "spearman": 0.6552
+      }
+    },
+    "svr[esm8m+phys2] C=50 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.4908,
+        "mae": 18.05,
+        "spearman": 0.7058
+      },
+      "test": {
+        "r2": 0.419,
+        "mae": 18.27,
+        "spearman": 0.6508
+      }
+    },
+    "svr[esm8m+phys2] C=30 g=0.0007 eps5": {
+      "cv": {
+        "r2": 0.4929,
+        "mae": 18.11,
+        "spearman": 0.7073
+      },
+      "test": {
+        "r2": 0.4261,
+        "mae": 18.28,
+        "spearman": 0.6547
+      }
+    },
+    "svr[esm8m+phys2] C=30 g=0.0015 eps5": {
+      "cv": {
+        "r2": 0.494,
+        "mae": 18.06,
+        "spearman": 0.7078
+      },
+      "test": {
+        "r2": 0.4263,
+        "mae": 18.29,
+        "spearman": 0.6528
+      }
+    },
+    "svr[esm8m+phys2] C=30 g=0.001 eps2": {
+      "cv": {
+        "r2": 0.4904,
+        "mae": 18.08,
+        "spearman": 0.7058
+      },
+      "test": {
+        "r2": 0.4205,
+        "mae": 18.31,
+        "spearman": 0.652
+      }
+    },
+    "svr[esm8m+phys2] C=30 g=0.001 eps8": {
+      "cv": {
+        "r2": 0.4981,
+        "mae": 18.06,
+        "spearman": 0.7107
+      },
+      "test": {
+        "r2": 0.4295,
+        "mae": 18.24,
+        "spearman": 0.6551
+      }
+    },
+    "svr[phys2] C=20 g=0.007 eps5": {
+      "cv": {
+        "r2": 0.4804,
+        "mae": 18.58,
+        "spearman": 0.6935
+      },
+      "test": {
+        "r2": 0.4247,
+        "mae": 18.59,
+        "spearman": 0.6453
+      }
+    },
+    "svr[phys2] C=15 g=0.01 eps5": {
+      "cv": {
+        "r2": 0.4768,
+        "mae": 18.7,
+        "spearman": 0.691
+      },
+      "test": {
+        "r2": 0.42,
+        "mae": 18.8,
+        "spearman": 0.6387
+      }
+    },
+    "mlp[phys2] (64,) a=1": {
+      "cv": {
+        "r2": 0.4357,
+        "mae": 19.23,
+        "spearman": 0.6657
+      },
+      "test": {
+        "r2": 0.0271,
+        "mae": 24.07,
+        "spearman": 0.4493
+      }
+    },
+    "mlp[phys2] (128,32) a=1": {
+      "cv": {
+        "r2": 0.3547,
+        "mae": 20.5,
+        "spearman": 0.6211
+      },
+      "test": {
+        "r2": 0.0906,
+        "mae": 23.12,
+        "spearman": 0.4802
+      }
+    },
+    "mlp[esm8m+phys] (64,) a=1": {
+      "cv": {
+        "r2": 0.4333,
+        "mae": 19.08,
+        "spearman": 0.6724
+      },
+      "test": {
+        "r2": 0.111,
+        "mae": 22.88,
+        "spearman": 0.5198
+      }
+    },
+    "ridge[phys2] alpha=10 train-raw-unclipped": {
+      "cv": {
+        "r2": 0.4381,
+        "mae": 19.59,
+        "spearman": 0.6705
+      },
+      "test": {
+        "r2": 0.3626,
+        "mae": 19.46,
+        "spearman": 0.6078
+      }
+    },
+    "ridge[esm8m+phys] alpha=100 train-raw-unclipped": {
+      "cv": {
+        "r2": 0.4321,
+        "mae": 19.34,
+        "spearman": 0.6674
+      },
+      "test": {
+        "r2": 0.3925,
+        "mae": 18.92,
+        "spearman": 0.6362
+      }
+    },
+    "hgb[phys2] train-raw-unclipped": {
+      "cv": {
+        "r2": 0.4593,
+        "mae": 18.79,
+        "spearman": 0.6736
+      },
+      "test": {
+        "r2": 0.3786,
+        "mae": 19.2,
+        "spearman": 0.6047
+      }
+    },
+    "huber[phys2] alpha=0.1": {
+      "cv": {
+        "r2": 0.4346,
+        "mae": 19.52,
+        "spearman": 0.669
+      },
+      "test": {
+        "r2": 0.3548,
+        "mae": 19.46,
+        "spearman": 0.6082
+      }
+    },
+    "hgb[phys2] loss=absolute_error": {
+      "cv": {
+        "r2": 0.4661,
+        "mae": 18.52,
+        "spearman": 0.6801
+      },
+      "test": {
+        "r2": 0.3718,
+        "mae": 19.09,
+        "spearman": 0.6059
+      }
+    },
+    "ridge[esm35m] alpha=100": {
+      "cv": {
+        "r2": 0.414,
+        "mae": 19.69,
+        "spearman": 0.6548
+      },
+      "test": {
+        "r2": 0.3254,
+        "mae": 20.28,
+        "spearman": 0.5781
+      }
+    },
+    "ridge[esm35m+phys] alpha=10": {
+      "cv": {
+        "r2": 0.3969,
+        "mae": 19.7,
+        "spearman": 0.6478
+      },
+      "test": {
+        "r2": 0.332,
+        "mae": 19.79,
+        "spearman": 0.6003
+      }
+    },
+    "ridge[esm35m+phys] alpha=100": {
+      "cv": {
+        "r2": 0.4456,
+        "mae": 19.04,
+        "spearman": 0.6776
+      },
+      "test": {
+        "r2": 0.3702,
+        "mae": 19.28,
+        "spearman": 0.6173
+      }
+    },
+    "ridge[esm35m+phys] alpha=1000": {
+      "cv": {
+        "r2": 0.4647,
+        "mae": 19.12,
+        "spearman": 0.6915
+      },
+      "test": {
+        "r2": 0.3887,
+        "mae": 19.39,
+        "spearman": 0.6223
+      }
+    },
+    "ridge[esm35m+phys2] alpha=100": {
+      "cv": {
+        "r2": 0.4404,
+        "mae": 19.07,
+        "spearman": 0.6735
+      },
+      "test": {
+        "r2": 0.3676,
+        "mae": 19.19,
+        "spearman": 0.6176
+      }
+    },
+    "svr[esm35m+phys2] C=30 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.4958,
+        "mae": 18.05,
+        "spearman": 0.7077
+      },
+      "test": {
+        "r2": 0.4126,
+        "mae": 18.45,
+        "spearman": 0.6437
+      }
+    },
+    "svr[esm35m+phys2] C=30 g=0.0007 eps5": {
+      "cv": {
+        "r2": 0.4964,
+        "mae": 18.01,
+        "spearman": 0.7083
+      },
+      "test": {
+        "r2": 0.4131,
+        "mae": 18.44,
+        "spearman": 0.6449
+      }
+    },
+    "svr[esm35m+phys] C=30 g=0.001 eps5": {
+      "cv": {
+        "r2": 0.4842,
+        "mae": 18.25,
+        "spearman": 0.7
+      },
+      "test": {
+        "r2": 0.4006,
+        "mae": 18.76,
+        "spearman": 0.633
+      }
+    },
+    "ensemble-mean-top2[svr[esm35m+phys2] C=30 g=0.0007 eps5; svr[esm8m+phys2] C=50 g=0.001 eps5]": {
+      "cv": {
+        "r2": 0.5066,
+        "mae": 17.83,
+        "spearman": 0.7157
+      },
+      "test": {
+        "r2": 0.4294,
+        "mae": 18.17,
+        "spearman": 0.6579
+      },
+      "members": [
+        "svr[esm35m+phys2] C=30 g=0.0007 eps5",
+        "svr[esm8m+phys2] C=50 g=0.001 eps5"
+      ]
+    },
+    "ensemble-mean-top3[svr[esm35m+phys2] C=30 g=0.0007 eps5; svr[esm8m+phys2] C=50 g=0.001 eps5; svr[esm35m+phys2] C=30 g=0.001 eps5]": {
+      "cv": {
+        "r2": 0.5062,
+        "mae": 17.85,
+        "spearman": 0.7152
+      },
+      "test": {
+        "r2": 0.4269,
+        "mae": 18.22,
+        "spearman": 0.6546
+      },
+      "members": [
+        "svr[esm35m+phys2] C=30 g=0.0007 eps5",
+        "svr[esm8m+phys2] C=50 g=0.001 eps5",
+        "svr[esm35m+phys2] C=30 g=0.001 eps5"
+      ]
+    },
+    "ensemble-mean-top5[svr[esm35m+phys2] C=30 g=0.0007 eps5; svr[esm8m+phys2] C=50 g=0.001 eps5; svr[esm35m+phys2] C=30 g=0.001 eps5; svr[esm8m+phys2] C=30 g=0.001 eps5; svr[esm8m+phys2] C=30 g=0.0015 eps5]": {
+      "cv": {
+        "r2": 0.5066,
+        "mae": 17.85,
+        "spearman": 0.7158
+      },
+      "test": {
+        "r2": 0.4324,
+        "mae": 18.16,
+        "spearman": 0.6585
+      },
+      "members": [
+        "svr[esm35m+phys2] C=30 g=0.0007 eps5",
+        "svr[esm8m+phys2] C=50 g=0.001 eps5",
+        "svr[esm35m+phys2] C=30 g=0.001 eps5",
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "svr[esm8m+phys2] C=30 g=0.0015 eps5"
+      ]
+    },
+    "ensemble-diverse[svr[esm8m+phys2] C=30 g=0.001 eps5; hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.5107,
+        "mae": 17.8,
+        "spearman": 0.7149
+      },
+      "test": {
+        "r2": 0.4292,
+        "mae": 18.21,
+        "spearman": 0.6504
+      },
+      "members": [
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "hgb[phys2] loss=absolute_error"
+      ]
+    },
+    "ensemble-diverse[svr[esm8m+phys2] C=30 g=0.001 eps5; ridge[esm8m+phys2] alpha=300]": {
+      "cv": {
+        "r2": 0.4844,
+        "mae": 18.41,
+        "spearman": 0.7005
+      },
+      "test": {
+        "r2": 0.428,
+        "mae": 18.29,
+        "spearman": 0.6546
+      },
+      "members": [
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "ridge[esm8m+phys2] alpha=300"
+      ]
+    },
+    "ensemble-diverse[svr[esm8m+phys2] C=30 g=0.001 eps5; svr[phys2] C=10 g=0.01 eps5; hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.5121,
+        "mae": 17.93,
+        "spearman": 0.7151
+      },
+      "test": {
+        "r2": 0.437,
+        "mae": 18.26,
+        "spearman": 0.6522
+      },
+      "members": [
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "svr[phys2] C=10 g=0.01 eps5",
+        "hgb[phys2] loss=absolute_error"
+      ]
+    },
+    "ensemble-diverse[svr[esm8m+phys2] C=30 g=0.001 eps5; ridge[esm8m+phys2] alpha=300; hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.5053,
+        "mae": 18.02,
+        "spearman": 0.713
+      },
+      "test": {
+        "r2": 0.4346,
+        "mae": 18.14,
+        "spearman": 0.6553
+      },
+      "members": [
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "ridge[esm8m+phys2] alpha=300",
+        "hgb[phys2] loss=absolute_error"
+      ]
+    },
+    "ensemble-weighted[0.6*svr[esm8m+phys2] C=30 g=0.001 eps5; 0.4*hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.5123,
+        "mae": 17.77,
+        "spearman": 0.7172
+      },
+      "test": {
+        "r2": 0.4336,
+        "mae": 18.14,
+        "spearman": 0.6543
+      },
+      "members": [
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "hgb[phys2] loss=absolute_error"
+      ],
+      "weights": [
+        0.6,
+        0.4
+      ]
+    },
+    "ensemble-weighted[0.5*svr[esm8m+phys2] C=30 g=0.001 eps5; 0.25*svr[phys2] C=20 g=0.007 eps5; 0.25*hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.5147,
+        "mae": 17.8,
+        "spearman": 0.7188
+      },
+      "test": {
+        "r2": 0.4415,
+        "mae": 18.08,
+        "spearman": 0.6595
+      },
+      "members": [
+        "svr[esm8m+phys2] C=30 g=0.001 eps5",
+        "svr[phys2] C=20 g=0.007 eps5",
+        "hgb[phys2] loss=absolute_error"
+      ],
+      "weights": [
+        0.5,
+        0.25,
+        0.25
+      ]
+    },
+    "ensemble-weighted[0.5*svr[phys2] C=20 g=0.007 eps5; 0.5*hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.4931,
+        "mae": 18.25,
+        "spearman": 0.6992
+      },
+      "test": {
+        "r2": 0.417,
+        "mae": 18.57,
+        "spearman": 0.6368
+      },
+      "members": [
+        "svr[phys2] C=20 g=0.007 eps5",
+        "hgb[phys2] loss=absolute_error"
+      ],
+      "weights": [
+        0.5,
+        0.5
+      ]
+    },
+    "ensemble-weighted[0.6*svr[esm35m+phys2] C=30 g=0.001 eps5; 0.4*hgb[phys2] loss=absolute_error]": {
+      "cv": {
+        "r2": 0.5174,
+        "mae": 17.72,
+        "spearman": 0.7198
+      },
+      "test": {
+        "r2": 0.4294,
+        "mae": 18.12,
+        "spearman": 0.6487
+      },
+      "members": [
+        "svr[esm35m+phys2] C=30 g=0.001 eps5",
+        "hgb[phys2] loss=absolute_error"
+      ],
+      "weights": [
+        0.6,
+        0.4
+      ]
+    }
+  }
+}
