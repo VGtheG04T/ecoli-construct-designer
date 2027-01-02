@@ -1181,3 +1181,169 @@ def compare_variants(variants: list[dict], model: str = "auto",
             "function in ways this model does not see.",
         ],
     }
+
+
+# --- Batch ranking (v0.9) ----------------------------------------------
+# Rank many candidate proteins from one multi-record FASTA by
+# predicted solubility. Ranking is the model's relative strength
+# (held-out Spearman 0.667 default / 0.649 baseline; see
+# MODEL_CARD.md), so a ranked shortlist with
+# intervals is the honest screening output. Invalid records become
+# per-record error rows instead of aborting the batch. Model
+# artefacts are loaded once (module-level cache) and the model
+# choice (including the auto -> baseline fallback) is resolved on
+# the first valid record and reused for the rest, so every row is
+# scored by the same model. Optional reference comparison applies
+# the same shrunk median-offset adjustment as
+# compare_to_references(), with references predicted once.
+
+def parse_batch_fasta(text: str) -> list[dict]:
+    """Parse a multi-record FASTA tolerantly for batch ranking.
+
+    Returns [{"name", "original_name", "sequence" (raw, unvalidated),
+    "description"}], in file order. Duplicate names are made unique
+    with a ``#2``/``#3`` suffix (``original_name`` keeps the header
+    name). Sequence validation is deliberately left to
+    batch_rank(), so one bad record cannot abort parsing.
+    """
+    records: list[dict] = []
+    name = None
+    description = ""
+    lines: list[str] = []
+
+    def flush():
+        if name is not None or lines:
+            records.append({
+                "name": name or "unnamed",
+                "description": description,
+                "sequence": "".join(lines),
+            })
+
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if ln.startswith(">"):
+            flush()
+            header = ln[1:].strip()
+            name = header.split()[0] if header else "unnamed"
+            description = header
+            lines = []
+        elif ln:
+            lines.append(ln)
+    flush()
+    if not records:
+        raise ValueError("no FASTA record found in batch file")
+    seen: dict[str, int] = {}
+    for rec in records:
+        rec["original_name"] = rec["name"]
+        seen[rec["name"]] = seen.get(rec["name"], 0) + 1
+        if seen[rec["name"]] > 1:
+            rec["name"] = f"{rec['name']}#{seen[rec['name']]}"
+    return records
+
+
+def batch_rank(records: list[dict], model: str = "auto",
+               references: list[dict] | None = None,
+               embedding_fn=None) -> dict:
+    """Rank candidate records by predicted soluble percentage.
+
+    ``records``: [{"name": str, "sequence": str}, ...] as from
+    parse_batch_fasta() (raw sequences; invalid ones become error
+    rows). ``references``: optional user-tested references as in
+    compare_to_references(); when given, each row also gets the
+    shrunk reference-adjusted estimate and the predicted
+    difference vs the median reference prediction.
+    """
+    if not records:
+        raise ValueError("batch has no records")
+    rows: list[dict] = []
+    errors: list[dict] = []
+    model_used = model
+    for rec in records:
+        name = rec.get("name") or "unnamed"
+        try:
+            pred = predict_solubility(rec.get("sequence", ""),
+                                      model=model_used,
+                                      embedding_fn=embedding_fn)
+        except Exception as exc:  # per-record: bad residues, empty, ...
+            errors.append({"name": name,
+                           "original_name": rec.get("original_name",
+                                                    name),
+                           "error": str(exc)})
+            continue
+        model_used = pred["model_used"]
+        rows.append({
+            "name": name,
+            "original_name": rec.get("original_name", name),
+            "length_aa": pred["length_aa"],
+            "predicted_soluble_percent":
+                pred["predicted_soluble_percent"],
+            "interval_80_percent": pred["interval_80_percent"],
+            "risk_band": pred["risk_band"],
+            "warnings": pred["warnings"],
+        })
+    if not rows:
+        raise ValueError(
+            "no valid protein records in batch "
+            f"({len(errors)} invalid; first error: "
+            f"{errors[0]['name']}: {errors[0]['error']})")
+    reference_summary = None
+    if references:
+        refs_out = []
+        for ref in references:
+            measured = float(ref["measured_soluble_percent"])
+            if not 0.0 <= measured <= 100.0:
+                raise ValueError(
+                    f"reference {ref.get('name', '?')!r}: measured "
+                    f"soluble percent {measured} is outside 0-100")
+            pred = predict_solubility(ref["sequence"],
+                                      model=model_used,
+                                      embedding_fn=embedding_fn)
+            refs_out.append({
+                "name": ref.get("name") or "reference",
+                "measured_soluble_percent": round(measured, 1),
+                "predicted_soluble_percent":
+                    pred["predicted_soluble_percent"],
+                "model_error_points": round(
+                    measured - pred["predicted_soluble_percent"], 1),
+            })
+        median_offset = _median(
+            [r["model_error_points"] for r in refs_out])
+        lam = reference_shrinkage(len(refs_out))
+        median_ref_pred = _median(
+            [r["predicted_soluble_percent"] for r in refs_out])
+        for row in rows:
+            adjusted = _clip(row["predicted_soluble_percent"]
+                             + lam * median_offset)
+            band, _advice = risk_band(adjusted)
+            row["reference_adjusted_percent"] = round(adjusted, 1)
+            row["reference_adjusted_risk_band"] = band
+            row["predicted_difference_vs_reference_points"] = round(
+                row["predicted_soluble_percent"] - median_ref_pred, 1)
+        reference_summary = {
+            "references": refs_out,
+            "median_reference_offset_points": round(median_offset, 1),
+            "shrinkage_lambda": round(lam, 3),
+            "note": "Same shrunk median-offset adjustment as the "
+                    "single-target reference comparison; within-eSOL "
+                    "simulation showed no accuracy improvement, the "
+                    "intended use is calibration to your lab "
+                    "conditions (unvalidated). See MODEL_CARD.md.",
+        }
+    rows.sort(key=lambda r: -r["predicted_soluble_percent"])
+    for i, row in enumerate(rows, start=1):
+        row["rank"] = i
+    return {
+        "model_used": model_used,
+        "n_records": len(records),
+        "n_ranked": len(rows),
+        "n_errors": len(errors),
+        "ranked": rows,
+        "errors": errors,
+        "reference_comparison": reference_summary,
+        "caveats": [
+            "Ranked by point prediction; 80% intervals usually "
+            "overlap, so neighbouring ranks are weak evidence. "
+            "Use the ranking as a shortlist for triage, not as a "
+            "measurement.",
+        ] + CAVEATS,
+    }

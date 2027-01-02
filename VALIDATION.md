@@ -20,7 +20,7 @@ disulfides, ~8 Da lighter).
 
 ## Checks run by the test suite
 
-`python3 -m unittest discover -s tests` — 75 tests, all passing at v0.8 (59 at v0.7, 42 at v0.5, 35 at v0.3, 15 at v0.2):
+`python3 -m unittest discover -s tests` — 86 tests, all passing at v0.9 (75 at v0.8, 59 at v0.7, 42 at v0.5, 35 at v0.3, 15 at v0.2):
 
 - MW and pI of both reference proteins within 1 Da / 0.05 pH of the
   published values above.

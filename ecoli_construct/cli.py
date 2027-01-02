@@ -8,8 +8,9 @@ from pathlib import Path
 
 from .core import RESTRICTION_SITES, clean_protein, design, parse_fasta
 from .vector import clone_into_vector, parse_vector
-from .solubility import (compare_to_references, compare_variants,
-                         mutation_scan, nearest_known_proteins,
+from .solubility import (batch_rank, compare_to_references,
+                         compare_variants, mutation_scan,
+                         nearest_known_proteins, parse_batch_fasta,
                          parse_reference_fasta, parse_references_csv,
                          predict_solubility)
 
@@ -114,6 +115,92 @@ def _parse_truncation(spec: str, length: int) -> tuple[str, int, int]:
     return name, lo, hi
 
 
+def _load_references(args) -> list[dict]:
+    """Reference proteins from --reference/--references-csv args."""
+    references = []
+    for ref_path in args.reference:
+        for rname, rseq in parse_reference_fasta(ref_path.read_text()):
+            references.append({"name": rname, "sequence": rseq})
+    if references:
+        if len(args.reference_solubility) != len(references):
+            raise ValueError(
+                f"got {len(references)} reference record(s) but "
+                f"{len(args.reference_solubility)} "
+                "--reference-solubility value(s); give one measured "
+                "soluble % per reference, in order")
+        for ref, val in zip(references, args.reference_solubility):
+            ref["measured_soluble_percent"] = val
+    elif args.reference_solubility:
+        raise ValueError("--reference-solubility needs --reference")
+    if args.references_csv:
+        references += parse_references_csv(
+            args.references_csv.read_text())
+    return references
+
+
+def format_batch(report: dict) -> str:
+    lines = [f"Batch ranking: {report['n_ranked']} candidate(s) "
+             f"ranked, {report['n_errors']} invalid record(s) "
+             f"(model: {report['model_used']})",
+             f"{'rank':>4}  {'name':<28} {'aa':>5}  {'soluble %':>9}  "
+             f"{'80% interval':>13}  risk"]
+    for r in report["ranked"]:
+        lo, hi = r["interval_80_percent"]
+        line = (f"{r['rank']:>4}  {r['name'][:28]:<28} "
+                f"{r['length_aa']:>5}  "
+                f"{r['predicted_soluble_percent']:>9}  "
+                f"{lo:>5}-{hi:<7}  {r['risk_band']}")
+        if "reference_adjusted_percent" in r:
+            line += (f"  | reference-adjusted "
+                     f"{r['reference_adjusted_percent']}% "
+                     f"({r['reference_adjusted_risk_band']}; "
+                     f"{r['predicted_difference_vs_reference_points']:+} "
+                     f"vs reference)")
+        lines.append(line)
+        lines += [f"      WARNING ({r['name']}): {w}"
+                  for w in r["warnings"]]
+    for e in report["errors"]:
+        lines.append(f"  ERROR {e['name']}: {e['error']}")
+    if report["reference_comparison"]:
+        rc = report["reference_comparison"]
+        for r in rc["references"]:
+            lines.append(
+                f"  Reference {r['name']}: you measured "
+                f"{r['measured_soluble_percent']}%, model predicts "
+                f"{r['predicted_soluble_percent']}% (model error "
+                f"{r['model_error_points']:+} points)")
+        lines.append(f"  Note: {rc['note']}")
+    lines += [f"Caveat: {c}" for c in report["caveats"]]
+    return "\n".join(lines)
+
+
+def write_batch_csv(report: dict, path: Path) -> None:
+    import csv as _csv
+    with open(path, "w", newline="") as fh:
+        writer = _csv.writer(fh)
+        writer.writerow([
+            "rank", "name", "original_name", "length_aa",
+            "predicted_soluble_percent", "interval_80_low_percent",
+            "interval_80_high_percent", "risk_band",
+            "reference_adjusted_percent",
+            "reference_adjusted_risk_band",
+            "predicted_difference_vs_reference_points", "error"])
+        for r in report["ranked"]:
+            writer.writerow([
+                r["rank"], r["name"], r["original_name"],
+                r["length_aa"], r["predicted_soluble_percent"],
+                r["interval_80_percent"][0],
+                r["interval_80_percent"][1], r["risk_band"],
+                r.get("reference_adjusted_percent", ""),
+                r.get("reference_adjusted_risk_band", ""),
+                r.get("predicted_difference_vs_reference_points",
+                      ""), ""])
+        for e in report["errors"]:
+            writer.writerow(["", e["name"], e["original_name"],
+                             "", "", "", "", "", "", "", "",
+                             e["error"]])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="ecoli-construct",
@@ -127,6 +214,11 @@ def main(argv: list[str] | None = None) -> int:
         "input").add_mutually_exclusive_group()
     src.add_argument("--sequence", help="protein sequence (raw amino-acid letters)")
     src.add_argument("--fasta", type=Path, help="FASTA file with one protein record")
+    src.add_argument("--batch", type=Path, metavar="FASTA",
+                    help="multi-record FASTA of candidate proteins to "
+                         "rank by predicted solubility (standalone "
+                         "mode; combine with --reference, --json, "
+                         "--batch-csv, --out-prefix)")
     design_g = ap.add_argument_group("construct design")
     design_g.add_argument("--name", help="construct name (default: FASTA header)")
     design_g.add_argument("--his-tag", choices=["n", "c", "both", "none"],
@@ -223,7 +315,11 @@ def main(argv: list[str] | None = None) -> int:
     out_g = ap.add_argument_group("output")
     out_g.add_argument("--json", action="store_true", help="output JSON")
     out_g.add_argument("--out-prefix", type=Path,
-                    help="also write <prefix>.txt/.json/.fasta files")
+                    help="also write <prefix>.txt/.json/.fasta files "
+                         "(batch mode: .txt/.json/.csv)")
+    out_g.add_argument("--batch-csv", type=Path,
+                    help="batch mode: also write ranked results to "
+                         "this CSV")
     args = ap.parse_args(argv)
 
     try:
@@ -259,8 +355,49 @@ def main(argv: list[str] | None = None) -> int:
                 args.out_prefix.with_suffix(".json").write_text(
                     json.dumps(report, indent=2) + "\n")
             return 0
+        if args.batch:
+            incompatible = [flag for flag, on in [
+                ("--vector", args.vector),
+                ("--assembly", args.assembly),
+                ("--nearest", args.nearest),
+                ("--mutation-scan", args.mutation_scan),
+                ("--variants", args.variants),
+                ("--variant-tags", args.variant_tags),
+                ("--variant-truncation", args.variant_truncation),
+                ("--risk-panel", args.risk_panel),
+                ("--name", args.name),
+                ("--flank5", args.flank5), ("--flank3", args.flank3),
+            ] if on]
+            if incompatible:
+                raise ValueError(
+                    "--batch ranks candidates by solubility only; "
+                    "it cannot combine with "
+                    + ", ".join(incompatible))
+            references = _load_references(args)
+            report = batch_rank(
+                parse_batch_fasta(args.batch.read_text()),
+                model=args.solubility_model,
+                references=references or None)
+            text = format_batch(report)
+            print(json.dumps(report, indent=2) if args.json else text)
+            try:
+                if args.batch_csv:
+                    write_batch_csv(report, args.batch_csv)
+                if args.out_prefix:
+                    args.out_prefix.with_suffix(".txt").write_text(
+                        text + "\n")
+                    args.out_prefix.with_suffix(".json").write_text(
+                        json.dumps(report, indent=2) + "\n")
+                    write_batch_csv(
+                        report, args.out_prefix.with_suffix(".csv"))
+            except OSError as exc:
+                print(f"error: cannot write output files: {exc}",
+                      file=sys.stderr)
+                return 2
+            return 0
         if not args.fasta and not args.sequence:
-            raise ValueError("give --sequence/--fasta, or --verify-reads "
+            raise ValueError("give --sequence/--fasta, --batch "
+                             "candidates.fasta, or --verify-reads "
                              "with --expected-plasmid")
         if args.fasta:
             name, protein = parse_fasta(args.fasta.read_text())
@@ -273,26 +410,7 @@ def main(argv: list[str] | None = None) -> int:
                         flank5=args.flank5, flank3=args.flank3,
                         avoid_sites=args.avoid,
                         include_stop=not args.vector_his_tag)
-        references = []
-        for ref_path in args.reference:
-            for rname, rseq in parse_reference_fasta(
-                    ref_path.read_text()):
-                references.append({"name": rname, "sequence": rseq})
-        if references:
-            if len(args.reference_solubility) != len(references):
-                raise ValueError(
-                    f"got {len(references)} reference record(s) but "
-                    f"{len(args.reference_solubility)} "
-                    "--reference-solubility value(s); give one "
-                    "measured soluble % per reference, in order")
-            for ref, val in zip(references,
-                                args.reference_solubility):
-                ref["measured_soluble_percent"] = val
-        elif args.reference_solubility:
-            raise ValueError("--reference-solubility needs --reference")
-        if args.references_csv:
-            references += parse_references_csv(
-                args.references_csv.read_text())
+        references = _load_references(args)
         solubility = None
         reference_comparison = None
         if args.solubility or references or args.nearest:

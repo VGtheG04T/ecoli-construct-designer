@@ -13,7 +13,7 @@ against the expected plasmid.
 validated**; solubility R²=0.449 on held-out proteins (see
 MODEL_CARD.md), so treat scores as triage, not guarantees.
 
-v0.8; core dependency-free (Python 3.10+, stdlib only), solubility
+v0.9; core dependency-free (Python 3.10+, stdlib only), solubility
 ML is an optional extra. Built as a learning/portfolio project
 connecting bench experience (*E. coli* cultivation, IPTG-induced
 expression, His-tag purification, SDS-PAGE, Bradford assay) with
@@ -219,6 +219,28 @@ Example (GFP, baseline): core 10-200 67.4%, no tag 64.6%, C-His6
 61.5%, N-His6 58.9% — intervals overlap heavily, so treat small
 deltas as weak evidence. Combines with `--reference` in one run.
 
+### Batch ranking (v0.9)
+
+Rank many candidates from one multi-record FASTA — the screening
+workflow ranking is actually good at (held-out Spearman 0.667 for the
+default model, 0.649 baseline):
+
+```bash
+python3 -m ecoli_construct --batch examples/batch_candidates.fasta \
+    --solubility-model baseline --batch-csv ranked.csv
+```
+
+Output is a ranked table (name, length, predicted %, 80%
+interval, risk band); `--json` and `--out-prefix` (writes
+`.txt`/`.json`/`.csv`) work too. Invalid records become error
+rows instead of aborting the batch, duplicate names are made
+unique (`name#2`), and `--reference` applies the same shrunk
+reference adjustment to every candidate. Example (baseline):
+GFP core 10-200 67.4% > GFP 64.6% > lysozyme 54.4% — intervals
+overlap heavily, so neighbouring ranks are weak evidence; use it
+as a shortlist, not a measurement. The example candidates are
+labelled examples, out of training distribution.
+
 ## Gibson & Golden Gate assembly
 
 ```bash
@@ -326,7 +348,7 @@ Full saved example: `examples/gfp_construct.txt` (+ `.json`, `.fasta`).
 
 ## Validation
 
-`tests/` (75 tests; `python3 -m unittest discover -s tests`)
+`tests/` (86 tests; `python3 -m unittest discover -s tests`)
 checks, among other things, MW/pI of two public sequences against
 published ProtParam values — see `VALIDATION.md`:
 
