@@ -72,7 +72,10 @@ def expression_risk_panel(protein: str, cds: str | None = None,
         level = GREEN if score >= 70 else AMBER if score >= 40 else RED
         flags.append(_flag(
             "solubility (eSOL model)", level,
-            f"{score}% predicted soluble ({sol['model_used']} model)",
+            f"{score}% predicted soluble (80% interval "
+            f"{sol['interval_80_percent'][0]}-"
+            f"{sol['interval_80_percent'][1]}%; "
+            f"{sol['model_used']} model)",
             "green >=70%, amber 40-70%, red <40%",
             sol["advice"],
             "lower induction temperature/IPTG, solubility tag (MBP/SUMO), "

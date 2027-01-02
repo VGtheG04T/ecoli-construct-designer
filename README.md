@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml/badge.svg)](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml)
 
-A small Python tool (v0.6; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
+A small Python tool (v0.7; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
 into a first-draft *E. coli* expression construct: codon-optimised coding
 sequence, optional His6 tag, flanking restriction sites, PCR primers, and
 the numbers you check after IPTG induction and purification — predicted
@@ -159,6 +159,55 @@ protein you know. Similarity to each reference (3-mer cosine, not
 identity) is reported, with warnings for very dissimilar or
 extreme-valued references. Works with `--json` (structured
 `reference_comparison` block) and with the stdlib baseline.
+
+### Uncertainty, nearest proteins, mutation scan, variants (v0.7)
+
+**Uncertainty interval.** Every solubility prediction now comes
+with an 80% interval, e.g. GFP `64.6% soluble (80% interval
+34.2-95.0%)` with the baseline. Half-widths are conformal-style:
+the 80% quantile of train out-of-fold residuals, by predicted-value
+band (mid-range predictions are the least certain, half-width
+~36 points; extremes ~14-18). Measured coverage on the frozen test
+set: 79% (default), 80% (baseline), 82% (ESM-only) against the 80%
+target (`results/uncertainty_calibration.json`). The intervals are
+wide because the model is approximate — that is the point.
+
+**Nearest known proteins.** `--nearest 5` lists the most similar
+eSOL training proteins (3-mer cosine similarity, not identity)
+with their measured solubility, as context/evidence next to the
+prediction. For GFP the nearest are only ~0.11 similar (it is not
+an *E. coli* protein) and the tool warns accordingly. Index:
+2,502 train proteins, ~1 MB packed artefact; labels eSOL (Niwa et
+al., LSDB Archive, CC BY-SA 2.1 JP), sequences UniProtKB
+(CC BY 4.0).
+
+**Mutation scan.** `--mutation-scan` scores every single
+amino-acid substitution (19 x length) with the baseline model's
+gradient-boosting component, re-scores the top/worst 20
+(`--mutation-scan-top`) with the full baseline, and ranks them.
+Options: `--mutation-scan-positions 1-50` to restrict,
+`--mutation-scan-csv out.csv`, `--mutation-scan-workers N`
+(default 4). Runtime on this machine: GFP (238 aa, 4,522
+substitutions) ~40 s; lysozyme (129 aa) ~14 s; a 500 aa protein is
+roughly 3 minutes. Example top suggestions: GFP F223E/F130E/F165E
+(+6 to +8 points predicted — hydrophobic-to-glutamate, plausible
+direction for solubility, but several are inside the beta barrel
+and could kill fluorescence); lysozyme W62K/W63K (+4). Worst:
+lysozyme K96/K97 to hydrophobic (-7 to -8). Model-suggested only:
+deltas are estimates well inside the prediction interval, function
+and folding are not modelled, nothing is wet-lab validated. Check
+active sites/conservation before ordering.
+
+**Variant comparison.** Rank construct variants side by side:
+`--variant-tags` (no tag vs N-His6 vs C-His6), `--variant-truncation
+core:10-200` (repeatable), and/or `--variants variants.fasta`
+(multi-record FASTA of your own variants, e.g. fusion constructs —
+no fusion sequences are bundled, supply your own verified
+sequence). Output is a ranked table with predicted %, 80%
+interval, risk band and delta vs the first (wild-type) variant.
+Example (GFP, baseline): core 10-200 67.4%, no tag 64.6%, C-His6
+61.5%, N-His6 58.9% — intervals overlap heavily, so treat small
+deltas as weak evidence. Combines with `--reference` in one run.
 
 ## Gibson & Golden Gate assembly
 

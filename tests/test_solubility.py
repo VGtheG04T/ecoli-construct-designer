@@ -6,7 +6,9 @@ from ecoli_construct.solubility import (
     EXTENDED_FEATURE_NAMES, FEATURE_NAMES, STRUCTURE_FEATURE_NAMES,
     _artefact_predict, compare_to_references, extended_sequence_features,
     kmer_similarity, parse_reference_fasta, parse_references_csv,
+    compare_variants, mutation_scan, nearest_known_proteins,
     physicochemical_features, predict_solubility, reference_shrinkage,
+    uncertainty_interval,
     risk_band, structure_sequence_features,
 )
 
@@ -227,6 +229,92 @@ class TestSolubility(unittest.TestCase):
                          80.0)
         self.assertIn("reference_adjusted_percent", rc)
         self.assertIn("verdict", rc)
+
+    def test_uncertainty_interval(self):
+        r = predict_solubility(GFP, model="baseline")
+        lo, hi = r["interval_80_percent"]
+        self.assertLessEqual(lo, r["predicted_soluble_percent"])
+        self.assertGreaterEqual(hi, r["predicted_soluble_percent"])
+        self.assertGreater(r["interval_half_width_points"], 0)
+        iv = uncertainty_interval(50.0, "baseline")
+        self.assertEqual(iv["level"], 0.8)
+        self.assertGreater(iv["test_coverage"], 0.7)
+        self.assertLess(iv["test_coverage"], 0.9)
+
+    def test_nearest_known_proteins(self):
+        r = nearest_known_proteins(GFP, n=3)
+        self.assertEqual(len(r["neighbours"]), 3)
+        sims = [x["kmer3_similarity"] for x in r["neighbours"]]
+        self.assertEqual(sims, sorted(sims, reverse=True))
+        for nb in r["neighbours"]:
+            self.assertIn("gene", nb)
+            self.assertGreaterEqual(nb["measured_soluble_percent"], 0)
+            self.assertLessEqual(nb["measured_soluble_percent"], 100)
+        # GFP is not an E. coli protein: weak-similarity warning.
+        self.assertTrue(r["warnings"])
+
+    def test_nearest_self_match(self):
+        # A training protein should find itself at similarity 1.
+        from ecoli_construct.solubility import _nearest_index
+        entry = _nearest_index()[0]
+        r = nearest_known_proteins(entry["sequence"], n=1)
+        self.assertAlmostEqual(r["neighbours"][0]["kmer3_similarity"],
+                               1.0, places=3)
+        self.assertEqual(r["neighbours"][0]["gene"], entry["gene"])
+
+    def test_mutation_scan_small(self):
+        r = mutation_scan(LYSOZYME, top=3, positions=[62, 63],
+                          workers=1)
+        self.assertEqual(r["substitutions_scored"], 38)
+        self.assertEqual(len(r["top_improvements"]), 3)
+        self.assertEqual(len(r["worst"]), 3)
+        for m in r["top_improvements"] + r["worst"]:
+            self.assertIn(m["position"], (62, 63))
+            self.assertNotEqual(m["from"], m["to"])
+        self.assertTrue(r["caveats"])
+
+    def test_mutation_scan_bad_position(self):
+        with self.assertRaises(ValueError):
+            mutation_scan(LYSOZYME, positions=[9999], workers=1)
+
+    def test_compare_variants(self):
+        r = compare_variants(
+            [{"name": "wt", "sequence": GFP},
+             {"name": "C-His6", "sequence": GFP + "GGSHHHHHH"},
+             {"name": "core", "sequence": GFP[9:200]}],
+            model="baseline")
+        ranked = r["variants_ranked"]
+        self.assertEqual([v["rank"] for v in ranked], [1, 2, 3])
+        scores = [v["predicted_soluble_percent"] for v in ranked]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        wt = [v for v in ranked if v["name"] == "wt"][0]
+        self.assertEqual(wt["delta_vs_first_points"], 0.0)
+        self.assertTrue(all(v["interval_80_percent"]
+                            for v in ranked))
+
+    def test_compare_variants_needs_two(self):
+        with self.assertRaises(ValueError):
+            compare_variants([{"name": "wt", "sequence": GFP}],
+                             model="baseline")
+
+    def test_cli_nearest_variants_json(self):
+        import contextlib
+        import io
+        import json as json_mod
+        from ecoli_construct.cli import main
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = main(["--fasta", str(EXAMPLES / "gfp_P42212.fasta"),
+                         "--solubility-model", "baseline",
+                         "--nearest", "2", "--variant-tags",
+                         "--json"])
+        self.assertEqual(code, 0)
+        report = json_mod.loads(buf.getvalue())
+        self.assertEqual(
+            len(report["nearest_known_proteins"]["neighbours"]), 2)
+        self.assertEqual(
+            len(report["variant_comparison"]["variants_ranked"]), 3)
+        self.assertIn("interval_80_percent", report["solubility"])
 
 
 if __name__ == "__main__":

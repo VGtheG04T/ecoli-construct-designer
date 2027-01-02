@@ -28,6 +28,7 @@ import base64
 import json
 import math
 import struct
+from operator import mul as _mul
 from pathlib import Path
 
 from .core import clean_protein, isoelectric_point, molecular_weight
@@ -420,13 +421,18 @@ def risk_band(score_percent: float) -> tuple[str, str]:
         "system; redesign (truncation/tag/host) before ordering"
 
 
+_ARTEFACT_CACHE: dict = {}
+
+
 def _load_artefact(name: str) -> dict:
-    path = _MODELS_DIR / f"solubility_{name}.json"
-    if not path.exists():
-        raise FileNotFoundError(
-            f"model artefact {path} missing; retrain with "
-            "scripts/train_solubility.py (see MODEL_CARD.md)")
-    return json.loads(path.read_text())
+    if name not in _ARTEFACT_CACHE:
+        path = _MODELS_DIR / f"solubility_{name}.json"
+        if not path.exists():
+            raise FileNotFoundError(
+                f"model artefact {path} missing; retrain with "
+                "scripts/train_solubility.py (see MODEL_CARD.md)")
+        _ARTEFACT_CACHE[name] = json.loads(path.read_text())
+    return _ARTEFACT_CACHE[name]
 
 
 def _clip(score: float) -> float:
@@ -474,26 +480,40 @@ def _svr_predict(artefact: dict, features: list[float]) -> float:
     x = [(v - m) / s for v, m, s in zip(features, mean, scale)]
     gamma = float(artefact["gamma"])
     total = float(artefact["intercept"])
-    if "support_vectors_b64" in artefact:
-        # Row-major (n_support, n_features), either float16
-        # little-endian or int8 with per-feature scales
-        # ("support_vector_scales"); keeps the JSON artefact small.
-        n_sv, n_feat = artefact["support_vector_shape"]
-        raw = base64.b64decode(artefact["support_vectors_b64"])
-        if "support_vector_scales" in artefact:
-            scales = artefact["support_vector_scales"]
-            flat = [b * scales[j % n_feat] for j, b in enumerate(
-                struct.unpack(f"<{n_sv * n_feat}b", raw))]
-        else:
-            flat = struct.unpack(f"<{n_sv * n_feat}e", raw)
-        support = [flat[i * n_feat:(i + 1) * n_feat]
-                   for i in range(n_sv)]
-    else:
-        support = artefact["support_vectors"]
-    for coef, sv in zip(artefact["dual_coef"], support):
-        dist2 = sum((a - b) ** 2 for a, b in zip(x, sv))
-        total += coef * math.exp(-gamma * dist2)
+    support, norms = _decoded_support(artefact)
+    x_norm = sum(v * v for v in x)
+    for coef, sv, sv_norm in zip(artefact["dual_coef"], support, norms):
+        # ||x-sv||^2 = |x|^2 + |sv|^2 - 2 x.sv (faster in CPython)
+        dist2 = x_norm + sv_norm - 2.0 * sum(map(_mul, x, sv))
+        total += coef * math.exp(-gamma * max(dist2, 0.0))
     return _clip(total)
+
+
+_SV_CACHE: dict = {}
+
+
+def _decoded_support(artefact: dict):
+    """Decode (and cache) an SVR artefact's support vectors + norms."""
+    key = id(artefact)
+    if key not in _SV_CACHE:
+        if "support_vectors_b64" in artefact:
+            # Row-major (n_support, n_features), either float16
+            # little-endian or int8 with per-feature scales.
+            n_sv, n_feat = artefact["support_vector_shape"]
+            raw = base64.b64decode(artefact["support_vectors_b64"])
+            if "support_vector_scales" in artefact:
+                scales = artefact["support_vector_scales"]
+                flat = [b * scales[j % n_feat] for j, b in enumerate(
+                    struct.unpack(f"<{n_sv * n_feat}b", raw))]
+            else:
+                flat = struct.unpack(f"<{n_sv * n_feat}e", raw)
+            support = [flat[i * n_feat:(i + 1) * n_feat]
+                       for i in range(n_sv)]
+        else:
+            support = artefact["support_vectors"]
+        norms = [sum(v * v for v in sv) for sv in support]
+        _SV_CACHE[key] = (support, norms)
+    return _SV_CACHE[key]
 
 
 # ESM-2 variants: artefact "esm_size" -> (fair-esm loader, layer, dim).
@@ -646,8 +666,12 @@ def predict_solubility(protein: str, model: str = "auto",
                                   embedding_fn)
 
     band, advice = risk_band(score)
+    interval = uncertainty_interval(score, chosen)
     return {
         "predicted_soluble_percent": round(score, 1),
+        "interval_80_percent": interval["interval_80_percent"],
+        "interval_half_width_points":
+            interval["half_width_points"],
         "risk_band": band,
         "advice": advice,
         "model_used": chosen,
@@ -854,3 +878,260 @@ def parse_references_csv(text: str) -> list[dict]:
             "measured_soluble_percent": float(val),
         })
     return out
+
+
+# --- Uncertainty intervals (v0.7) --------------------------------------
+# Conformal-style 80% intervals: half-widths calibrated on train
+# out-of-fold residuals by predicted-value band
+# (scripts/build_uncertainty_nearest.py). Frozen-test coverage was
+# 0.79 (default), 0.80 (baseline), 0.82 (esm) for the 80% target.
+# Intervals are wide because the model is approximate; that is the
+# point of reporting them.
+
+_UNCERTAINTY_CACHE: dict = {}
+
+
+def uncertainty_interval(score_percent: float, model: str) -> dict:
+    if "data" not in _UNCERTAINTY_CACHE:
+        path = _MODELS_DIR / "uncertainty.json"
+        _UNCERTAINTY_CACHE["data"] = (
+            json.loads(path.read_text()) if path.exists() else None)
+    data = _UNCERTAINTY_CACHE["data"]
+    if not data or model not in data["models"]:
+        return {"interval_80_percent": None, "half_width_points": None}
+    band = min(4, max(0, int(score_percent // 20)))
+    half = data["models"][model]["half_widths_points"][band]
+    return {
+        "interval_80_percent": [round(_clip(score_percent - half), 1),
+                                round(_clip(score_percent + half), 1)],
+        "half_width_points": half,
+        "level": data["level"],
+        "test_coverage": data["models"][model]["test_coverage"],
+    }
+
+
+# --- Nearest known proteins (v0.7) ------------------------------------
+# Most similar eSOL train proteins by 3-mer cosine similarity, with
+# their measured solubility. Context/evidence, not the prediction:
+# a similar protein that measured insoluble is a warning sign even
+# if the model score is high, and vice versa. Index artefact:
+# models/nearest_index.json (eSOL labels CC BY-SA 2.1 JP, UniProt
+# sequences CC BY 4.0; see script for provenance).
+
+_NEAREST_CACHE: dict = {}
+
+
+def _unpack_sequence(packed: str, length: int) -> str:
+    raw = base64.b64decode(packed)
+    out, bits, nbits = [], 0, 0
+    for byte in raw:
+        bits = (bits << 8) | byte
+        nbits += 8
+        while nbits >= 5 and len(out) < length:
+            nbits -= 5
+            out.append(AA_ORDER[(bits >> nbits) & 0x1F])
+    return "".join(out)
+
+
+def _nearest_index() -> list[dict]:
+    if "proteins" not in _NEAREST_CACHE:
+        data = json.loads(
+            (_MODELS_DIR / "nearest_index.json").read_text())
+        proteins = []
+        for entry in data["proteins"]:
+            seq = _unpack_sequence(entry["sequence_packed"],
+                                   entry["length_aa"])
+            counts: dict = {}
+            for i in range(len(seq) - 2):
+                counts[seq[i:i + 3]] = counts.get(seq[i:i + 3], 0) + 1
+            norm = math.sqrt(sum(v * v for v in counts.values()))
+            proteins.append({**entry, "sequence": seq,
+                             "_counts": counts, "_norm": norm})
+        _NEAREST_CACHE["proteins"] = proteins
+        _NEAREST_CACHE["source"] = data["source"]
+    return _NEAREST_CACHE["proteins"]
+
+
+def nearest_known_proteins(protein: str, n: int = 5) -> dict:
+    """Top-n most similar eSOL train proteins + measured solubility."""
+    seq = clean_protein(protein)
+    counts: dict = {}
+    for i in range(len(seq) - 2):
+        counts[seq[i:i + 3]] = counts.get(seq[i:i + 3], 0) + 1
+    norm = math.sqrt(sum(v * v for v in counts.values())) or 1.0
+    scored = []
+    for entry in _nearest_index():
+        dot = sum(v * entry["_counts"].get(km, 0)
+                  for km, v in counts.items())
+        sim = dot / (norm * entry["_norm"]) if entry["_norm"] else 0.0
+        scored.append((sim, entry))
+    scored.sort(key=lambda t: -t[0])
+    neighbours = [{
+        "gene": e["gene"], "b_number": e["b_number"],
+        "uniprot": e["uniprot"], "length_aa": e["length_aa"],
+        "measured_soluble_percent": e["measured_soluble_percent"],
+        "kmer3_similarity": round(sim, 3),
+    } for sim, e in scored[:n]]
+    warnings = []
+    if neighbours and neighbours[0]["kmer3_similarity"] < 0.20:
+        warnings.append(
+            "nearest known protein is not very similar "
+            f"(3-mer similarity {neighbours[0]['kmer3_similarity']}); "
+            "treat neighbours as weak context only")
+    return {
+        "neighbours": neighbours,
+        "warnings": warnings,
+        "note": "Most similar eSOL training proteins by 3-mer cosine "
+                "similarity (rough relatedness, not identity; "
+                "unrelated E. coli proteins score ~0.1-0.2). Their "
+                "measured solubility is context/evidence, not the "
+                "prediction. Source: " + _NEAREST_CACHE["source"],
+    }
+
+
+# --- Mutation scan (v0.7) ---------------------------------------------
+# All single amino-acid substitutions scored with the gradient-
+# boosting component of the baseline model (fast screening), then
+# the top/bottom candidates re-scored with the full baseline.
+# Model-suggested only: a substitution that raises the predicted
+# score can still destroy function/folding. Effect sizes are model
+# estimates, far smaller than the prediction interval for most
+# single mutations, and none of this is wet-lab validated.
+
+def _hgb_component() -> dict:
+    art = _load_artefact("baseline")
+    for comp in art["components"]:
+        if comp.get("kind") == "hgb":
+            return comp
+    raise ValueError("baseline artefact has no gradient-boosting "
+                     "component")
+
+
+def _scan_chunk(args) -> list[tuple]:
+    seq, positions = args
+    comp = _hgb_component()
+    out = []
+    for pos in positions:
+        wt = seq[pos]
+        for aa in AA_ORDER:
+            if aa == wt:
+                continue
+            mutant = seq[:pos] + aa + seq[pos + 1:]
+            score = _artefact_predict(comp, mutant)
+            out.append((pos + 1, wt, aa, score))
+    return out
+
+
+def mutation_scan(protein: str, top: int = 20,
+                  positions: list[int] | None = None,
+                  workers: int = 1) -> dict:
+    """Rank single substitutions by predicted solubility change.
+
+    ``positions`` are 1-based; default is every position. Screening
+    uses the baseline's gradient-boosting component; the ``top``
+    best and worst are re-scored with the full baseline model.
+    """
+    seq = clean_protein(protein)
+    if positions is None:
+        positions = list(range(1, len(seq) + 1))
+    bad = [p for p in positions if not 1 <= p <= len(seq)]
+    if bad:
+        raise ValueError(f"positions out of range: {bad[:5]}")
+    zero_based = [p - 1 for p in positions]
+    if workers and workers > 1 and len(zero_based) > 8:
+        from concurrent.futures import ProcessPoolExecutor
+        chunks = [zero_based[i::workers] for i in range(workers)]
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            results = [r for chunk in pool.map(
+                _scan_chunk, [(seq, c) for c in chunks]) for r in chunk]
+    else:
+        results = _scan_chunk((seq, zero_based))
+    comp = _hgb_component()
+    wt_screen = _artefact_predict(comp, seq)
+    wt_full = predict_solubility(seq, model="baseline")
+    ranked = sorted(results, key=lambda t: -t[3])
+
+    def describe(entry):
+        pos, wt, aa, screen = entry
+        mutant = seq[:pos - 1] + aa + seq[pos:]
+        full = predict_solubility(mutant, model="baseline")
+        return {
+            "mutation": f"{wt}{pos}{aa}",
+            "position": pos, "from": wt, "to": aa,
+            "screening_delta_points": round(screen - wt_screen, 1),
+            "predicted_soluble_percent":
+                full["predicted_soluble_percent"],
+            "delta_vs_wild_type_points": round(
+                full["predicted_soluble_percent"]
+                - wt_full["predicted_soluble_percent"], 1),
+        }
+
+    return {
+        "wild_type_predicted_soluble_percent":
+            wt_full["predicted_soluble_percent"],
+        "wild_type_interval_80_percent":
+            wt_full["interval_80_percent"],
+        "model_used": "baseline (gradient-boosting component for "
+                      "screening, full baseline for re-scoring)",
+        "positions_scanned": len(positions),
+        "substitutions_scored": len(results),
+        "top_improvements": [describe(e) for e in ranked[:top]],
+        "worst": [describe(e) for e in ranked[-top:]][::-1],
+        "caveats": [
+            "Model-suggested only: substitutions that raise the "
+            "predicted score can still destroy function or folding. "
+            "Check active sites, binding interfaces and conservation "
+            "before ordering anything.",
+            "Single-mutation deltas are model estimates and are "
+            "usually much smaller than the prediction interval; "
+            "treat the ranking as a shortlist, not a measurement. "
+            "No wet-lab validation.",
+        ],
+    }
+
+
+# --- Variant comparison (v0.7) ----------------------------------------
+
+def compare_variants(variants: list[dict], model: str = "auto",
+                     embedding_fn=None) -> dict:
+    """Rank construct variants by predicted solubility.
+
+    ``variants``: [{"name": str, "sequence": str}, ...]. The first
+    entry is the reference (wild type) for deltas. All variants are
+    predicted with the same model (auto fallback resolved once).
+    """
+    if len(variants) < 2:
+        raise ValueError("need at least two variants to compare")
+    rows = []
+    model_used = model
+    for var in variants:
+        pred = predict_solubility(var["sequence"], model=model_used,
+                                  embedding_fn=embedding_fn)
+        model_used = pred["model_used"]
+        rows.append({
+            "name": var.get("name") or "variant",
+            "length_aa": pred["length_aa"],
+            "predicted_soluble_percent":
+                pred["predicted_soluble_percent"],
+            "interval_80_percent": pred["interval_80_percent"],
+            "risk_band": pred["risk_band"],
+        })
+    wt = rows[0]["predicted_soluble_percent"]
+    for row in rows:
+        row["delta_vs_first_points"] = round(
+            row["predicted_soluble_percent"] - wt, 1)
+    ranked = sorted(rows,
+                    key=lambda r: -r["predicted_soluble_percent"])
+    for i, row in enumerate(ranked, start=1):
+        row["rank"] = i
+    return {
+        "model_used": model_used,
+        "reference_variant": rows[0]["name"],
+        "variants_ranked": ranked,
+        "caveats": [
+            "Ranking is by point prediction; 80% intervals usually "
+            "overlap, so small deltas are not decisive. Tags and "
+            "truncations also affect expression, purification and "
+            "function in ways this model does not see.",
+        ],
+    }

@@ -343,6 +343,52 @@ illustration of the mechanism, not evidence. The lambda cap of 0.3
 is the conservative compromise between the within-assay optimum
 (~0) and the lab-shift scenario (larger).
 
+## Uncertainty, nearest, mutation scan, variants (v0.7)
+
+**Uncertainty.** Conformal-style 80% intervals: half-width = 80%
+conformal quantile of |residual| on train out-of-fold predictions,
+by predicted-value band (0-20/20-40/40-60/60-80/80-100).
+Half-widths (points): default [14.2, 23.8, 35.6, 30.8, 16.5],
+baseline [14.2, 24.1, 36.4, 30.4, 17.7], ESM-only
+[21.8, 26.5, 36.7, 34.3, 19.5]. Frozen-test coverage (measured
+once): default 0.791, baseline 0.799, ESM-only 0.818 vs 0.80
+target; mean interval width ~54 points. Calibration used train CV
+only (`scripts/build_uncertainty_nearest.py`,
+`results/uncertainty_calibration.json`); intervals ship in
+`models/uncertainty.json` and appear in text/JSON/risk-panel
+output. Coverage is marginal (averaged over proteins like the
+test set), not a per-protein guarantee, and says nothing about
+out-of-distribution inputs.
+
+**Nearest known proteins.** 3-mer cosine similarity against the
+2,502 eSOL train proteins (packed index ~1 MB,
+`models/nearest_index.json`; labels CC BY-SA 2.1 JP, sequences
+UniProtKB CC BY 4.0). Similarity is rough relatedness, not
+identity (unrelated *E. coli* proteins ~0.1-0.2; a train protein
+finds itself at 1.0). Neighbours are context, not the prediction;
+warning when best similarity <0.20. First query builds k-mer
+counts in memory (~2 s), then fast.
+
+**Mutation scan.** All single substitutions screened with the
+baseline gradient-boosting component (the full SVR blend per
+mutant would be ~10x slower), top/worst re-scored with the full
+baseline; optional multiprocessing (default 4 workers) and
+position restriction. GFP 238 aa: 4,522 substitutions in ~40 s;
+top F223E +7.9 points (hydrophobic-to-Glu pattern throughout the
+top 10 — directionally plausible, but barrel-internal positions
+would likely harm fluorescence, which the model cannot see).
+Lysozyme top W62K/W63K +~4, worst K96/K97 hydrophobic -7 to -8.
+Deltas are model estimates, typically far inside the 80%
+interval; no function/conservation modelling, no wet-lab
+validation. A shortlist generator, not a design guarantee.
+
+**Variant comparison.** User variants (FASTA), built-in
+no-tag/N-His6/C-His6, and user-specified truncations ranked by
+point prediction with intervals and delta vs first variant. No
+fusion-tag sequences are bundled (supply your own verified
+sequence via `--variants`). Intervals usually overlap; small
+deltas are weak evidence.
+
 ## Limitations
 
 - Trained on *E. coli* proteins in a **chaperone-free cell-free**

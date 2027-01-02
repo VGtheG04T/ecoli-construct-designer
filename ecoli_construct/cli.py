@@ -8,8 +8,10 @@ from pathlib import Path
 
 from .core import RESTRICTION_SITES, clean_protein, design, parse_fasta
 from .vector import clone_into_vector, parse_vector
-from .solubility import (compare_to_references, parse_reference_fasta,
-                         parse_references_csv, predict_solubility)
+from .solubility import (compare_to_references, compare_variants,
+                         mutation_scan, nearest_known_proteins,
+                         parse_reference_fasta, parse_references_csv,
+                         predict_solubility)
 
 
 def _wrap(s: str, width: int = 60) -> str:
@@ -96,6 +98,40 @@ def main(argv: list[str] | None = None) -> int:
                     help="CSV of tested references with columns "
                          "name,sequence,solubility_percent. "
                          "Implies --solubility")
+    ap.add_argument("--nearest", type=int, nargs="?", const=5,
+                    metavar="N",
+                    help="show N most similar eSOL training proteins "
+                         "with measured solubility (default 5). "
+                         "Implies --solubility")
+    ap.add_argument("--mutation-scan", action="store_true",
+                    help="score all single amino-acid substitutions "
+                         "with the baseline model and rank them "
+                         "(slow for long proteins; see "
+                         "--mutation-scan-positions)")
+    ap.add_argument("--mutation-scan-top", type=int, default=20,
+                    help="mutations to list at each end (default 20)")
+    ap.add_argument("--mutation-scan-positions",
+                    help="restrict scan to positions, e.g. '1-50' "
+                         "or '10,25,40-60' (1-based)")
+    ap.add_argument("--mutation-scan-workers", type=int, default=4,
+                    help="parallel workers for the scan (default 4; "
+                         "1 = single process)")
+    ap.add_argument("--mutation-scan-csv", type=Path,
+                    help="also write top/worst mutations to this CSV")
+    ap.add_argument("--variants", type=Path,
+                    help="multi-record FASTA of construct variants "
+                         "to rank by predicted solubility (first "
+                         "record = wild-type reference). Target "
+                         "sequence is prepended if --fasta/--sequence "
+                         "is also given")
+    ap.add_argument("--variant-tags", action="store_true",
+                    help="also compare target with no tag, N-terminal "
+                         "His6 and C-terminal His6 variants")
+    ap.add_argument("--variant-truncation", action="append",
+                    default=[], metavar="NAME:START-END",
+                    help="add a truncation variant of the target, "
+                         "e.g. 'core:10-200' (repeatable, 1-based "
+                         "inclusive)")
     ap.add_argument("--assembly", choices=["gibson", "golden-gate"],
                     help="assembly design (Gibson needs --vector plus "
                          "--gibson-enzyme or --gibson-position; Golden "
@@ -188,12 +224,63 @@ def main(argv: list[str] | None = None) -> int:
                 args.references_csv.read_text())
         solubility = None
         reference_comparison = None
-        if args.solubility or references:
+        if args.solubility or references or args.nearest:
             solubility = predict_solubility(protein,
                                             model=args.solubility_model)
         if references:
             reference_comparison = compare_to_references(
                 protein, references, model=solubility["model_used"])
+        nearest = None
+        if args.nearest:
+            nearest = nearest_known_proteins(protein, n=args.nearest)
+        scan = None
+        if args.mutation_scan:
+            scan_positions = None
+            if args.mutation_scan_positions:
+                scan_positions = []
+                for part in args.mutation_scan_positions.split(","):
+                    part = part.strip()
+                    if "-" in part:
+                        lo, hi = part.split("-", 1)
+                        scan_positions += list(
+                            range(int(lo), int(hi) + 1))
+                    elif part:
+                        scan_positions.append(int(part))
+            scan = mutation_scan(
+                protein, top=args.mutation_scan_top,
+                positions=scan_positions,
+                workers=args.mutation_scan_workers)
+        variant_comparison = None
+        variant_list = []
+        if args.variants or args.variant_tags or args.variant_truncation:
+            variant_list.append({
+                "name": (args.name or name)
+                + (" (no tag)" if args.variant_tags else ""),
+                "sequence": protein})
+            if args.variant_tags:
+                variant_list += [
+                    {"name": "N-His6",
+                     "sequence": "MHHHHHHGGS" + protein},
+                    {"name": "C-His6",
+                     "sequence": protein + "GGSHHHHHH"},
+                ]
+            for spec in args.variant_truncation:
+                vname, _, rng = spec.partition(":")
+                lo, _, hi = rng.partition("-")
+                lo_i, hi_i = int(lo), int(hi)
+                if not (1 <= lo_i <= hi_i <= len(protein)):
+                    raise ValueError(
+                        f"truncation {spec!r} outside 1-{len(protein)}")
+                variant_list.append({
+                    "name": vname or f"{lo_i}-{hi_i}",
+                    "sequence": protein[lo_i - 1:hi_i]})
+            if args.variants:
+                for vname, vseq in parse_reference_fasta(
+                        args.variants.read_text()):
+                    variant_list.append({"name": vname,
+                                         "sequence": vseq})
+            variant_comparison = compare_variants(
+                variant_list, model=args.solubility_model)
         cloning = None
         if args.vector and not args.assembly:
             vname, vdna = parse_vector(args.vector.read_text())
@@ -233,7 +320,10 @@ def main(argv: list[str] | None = None) -> int:
         s = solubility
         text += "\n\n" + "\n".join([
             f"Solubility prediction: {s['predicted_soluble_percent']}% "
-            f"soluble ({s['risk_band']}; model: {s['model_used']})",
+            f"soluble (80% interval "
+            f"{s['interval_80_percent'][0]}-"
+            f"{s['interval_80_percent'][1]}%; {s['risk_band']}; "
+            f"model: {s['model_used']})",
             f"  {s['advice']}",
         ] + [f"  WARNING: {w}" for w in s["warnings"]]
           + [f"  Caveat: {c}" for c in s["caveats"]])
@@ -298,6 +388,74 @@ def main(argv: list[str] | None = None) -> int:
         ]
         lines += [f"  WARNING: {w}" for w in rc["warnings"]]
         lines += [f"  Caveat: {c}" for c in rc["caveats"]]
+        text += "\n" + "\n".join(lines)
+    if nearest:
+        report["nearest_known_proteins"] = nearest
+        lines = ["", "Nearest known proteins (eSOL training data):"]
+        for nb in nearest["neighbours"]:
+            lines.append(
+                f"  {nb['gene']} ({nb['uniprot']}, "
+                f"{nb['length_aa']} aa): measured "
+                f"{nb['measured_soluble_percent']}% soluble, "
+                f"similarity {nb['kmer3_similarity']}")
+        lines += [f"  WARNING: {w}" for w in nearest["warnings"]]
+        lines.append(f"  Note: {nearest['note']}")
+        text += "\n" + "\n".join(lines)
+    if scan:
+        report["mutation_scan"] = scan
+        lines = ["", f"Mutation scan: {scan['substitutions_scored']} "
+                 f"substitutions at {scan['positions_scanned']} "
+                 f"positions; wild type predicted "
+                 f"{scan['wild_type_predicted_soluble_percent']}% "
+                 f"(80% interval "
+                 f"{scan['wild_type_interval_80_percent'][0]}-"
+                 f"{scan['wild_type_interval_80_percent'][1]}%)",
+                 "  Top predicted improvements:"]
+        for m in scan["top_improvements"]:
+            lines.append(
+                f"    {m['mutation']}: "
+                f"{m['predicted_soluble_percent']}% "
+                f"({m['delta_vs_wild_type_points']:+} points)")
+        lines.append("  Worst predicted:")
+        for m in scan["worst"]:
+            lines.append(
+                f"    {m['mutation']}: "
+                f"{m['predicted_soluble_percent']}% "
+                f"({m['delta_vs_wild_type_points']:+} points)")
+        lines += [f"  Caveat: {c}" for c in scan["caveats"]]
+        text += "\n" + "\n".join(lines)
+        if args.mutation_scan_csv:
+            import csv as _csv
+            with open(args.mutation_scan_csv, "w", newline="") as fh:
+                writer = _csv.writer(fh)
+                writer.writerow(["mutation", "position", "from", "to",
+                                 "predicted_soluble_percent",
+                                 "delta_vs_wild_type_points",
+                                 "screening_delta_points", "end"])
+                for end, entries in (
+                        ("top", scan["top_improvements"]),
+                        ("worst", scan["worst"])):
+                    for m in entries:
+                        writer.writerow([
+                            m["mutation"], m["position"], m["from"],
+                            m["to"], m["predicted_soluble_percent"],
+                            m["delta_vs_wild_type_points"],
+                            m["screening_delta_points"], end])
+    if variant_comparison:
+        report["variant_comparison"] = variant_comparison
+        lines = ["", "Variant comparison (ranked by predicted "
+                 f"solubility, model: "
+                 f"{variant_comparison['model_used']}):"]
+        for v in variant_comparison["variants_ranked"]:
+            lines.append(
+                f"  {v['rank']}. {v['name']} ({v['length_aa']} aa): "
+                f"{v['predicted_soluble_percent']}% (80% interval "
+                f"{v['interval_80_percent'][0]}-"
+                f"{v['interval_80_percent'][1]}%; {v['risk_band']}; "
+                f"{v['delta_vs_first_points']:+} vs "
+                f"{variant_comparison['reference_variant']})")
+        lines += [f"  Caveat: {c}"
+                  for c in variant_comparison["caveats"]]
         text += "\n" + "\n".join(lines)
     if cloning:
         report["cloning"] = cloning.report()
