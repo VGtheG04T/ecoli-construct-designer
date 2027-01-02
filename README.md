@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml/badge.svg)](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml)
 
-A small Python tool (v0.4; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
+A small Python tool (v0.5; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
 into a first-draft *E. coli* expression construct: codon-optimised coding
 sequence, optional His6 tag, flanking restriction sites, PCR primers, and
 the numbers you check after IPTG induction and purification — predicted
@@ -76,17 +76,21 @@ real plasmid** — use your own vector's verified sequence file.
 `--solubility` predicts the soluble fraction from sequence, trained on
 the public **eSOL** dataset (Niwa et al., *PNAS* 2009: solubilities of
 *E. coli* K-12 proteins in a chaperone-free cell-free system), with a
-similarity-cluster-aware held-out test set. The default model is an
-ensemble of an RBF-kernel SVR on a frozen **ESM-2 8M** embedding +
-103 sequence/physicochemical features and gradient boosting on the
-sequence features (optional `[solubility]` extra: torch + fair-esm,
-~30 MB weights on first use). The baseline is the same idea without
-ESM — SVR + gradient boosting on sequence features only, pure stdlib,
-no ML dependencies. `--solubility-model auto|esm|esm+phys|baseline`;
+similarity-cluster-aware held-out test set. The default model blends
+two RBF-kernel SVRs on frozen **ESM-2 8M** embeddings (final layer
+and layer 3, each plus sequence/physicochemical features including
+structure/disorder features) with gradient boosting distilled
+from a much larger teacher (ProtT5-XL, ~3B parameters, via
+UniProt's precomputed embeddings; see MODEL_CARD.md) (optional
+`[solubility]` extra: torch + fair-esm, ~30 MB weights on first
+use). The baseline is the same idea without ESM — SVR + gradient
+boosting on 138 sequence features only, pure stdlib, no ML
+dependencies. `--solubility-model auto|esm|esm+phys|baseline`;
 auto uses the default and falls back to the baseline if torch is
 absent. Models were selected by train-split cross-validation, never
-by test score (full candidate table in
-`results/solubility_experiments.json`).
+by test score (full candidate tables in
+`results/solubility_experiments.json` and
+`results/solubility_experiments_r2.json`).
 
 ```bash
 python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta --solubility
@@ -94,12 +98,16 @@ python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta \
     --solubility --solubility-model baseline   # no ML deps needed
 ```
 
-Held-out test (n=626, similarity-cluster split): default ensemble
-R²=0.434, MAE 18.1 points, Spearman 0.654 (up from R²=0.395 for the
-previous ridge model); stdlib baseline R²=0.417; ESM alone R²=0.365.
-GFP example: 63.6% predicted soluble (moderate risk); lysozyme:
-45.0% (moderate risk) — examples only, both out of training
-distribution.
+Held-out test (n=626, similarity-cluster split): default blend
+R²=0.449, MAE 17.9 points, Spearman 0.667 (v0.4: R²=0.434;
+original ridge: R²=0.395); stdlib baseline R²=0.434; ESM alone
+R²=0.365. GFP example: 67.0% predicted soluble (moderate risk);
+lysozyme: 49.5% (moderate risk) — examples only, both out of
+training distribution. Round-2 experiments (stacking, bagging,
+pooling variants, structure features, fine-tuning probe, and
+distillation from a ~3B-parameter ProtT5-XL teacher) are
+documented in MODEL_CARD.md; gains are getting small, suggesting
+we are near this dataset's ceiling.
 Full data/split/metrics/limitations/retraining: **MODEL_CARD.md**.
 It is a triage risk indicator, not a guarantee for your construct,
 host or conditions, and it has no wet-lab validation.

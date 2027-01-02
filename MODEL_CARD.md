@@ -41,7 +41,7 @@ This split is frozen: every model below, including the v0.3 ridge
 models and all improvement experiments, uses exactly the same
 train/test partition so numbers stay comparable.
 
-## Shipped models
+## Shipped models (v0.5)
 
 All selection/tuning was by 5-fold GroupKFold (by similarity cluster)
 CV on the **train split only**; the test split was evaluated once per
@@ -54,29 +54,35 @@ float16/base64); only computing the ESM embedding needs the optional
 The training script verifies the exported artefacts reproduce the
 scikit-learn predictions on the test set (max difference <0.1 points).
 
-1. **`esm+phys` (default)** — weighted ensemble: 0.6 × RBF-kernel SVR
-   (C=30, γ=0.001, ε=5) on frozen ESM-2 8M mean-pooled embedding
-   (320-d, layer 6; sequences >1022 aa truncated) + 103 sequence
-   features, plus 0.4 × histogram gradient boosting (absolute-error
-   loss) on the 103 sequence features. Falls back to `baseline` when
-   torch/fair-esm is not installed.
-2. **`baseline`** — 0.5 × RBF-SVR (C=20, γ=0.007, ε=5) + 0.5 × the
-   same gradient boosting, on the 103 sequence features only.
-   Dependency-free; runs anywhere.
-3. **`esm`** — ridge (α=100) on the ESM-2 8M embedding alone.
+1. **`esm+phys` (default)** — blend with weights optimised on train
+   out-of-fold predictions (nested-CV estimate of the blend step:
+   CV MAE 17.63, vs 17.77 for the v0.4 ensemble):
+   0.389 × RBF-kernel SVR (C=30, γ=0.0009, ε=5) on frozen ESM-2 8M
+   final-layer mean-pooled embedding (320-d) + 138 sequence
+   features, 0.368 × RBF-SVR (C=30, γ=0.001, ε=5) on layer-3
+   mean-pooled embedding + 103 sequence features, and 0.243 ×
+   histogram gradient boosting (absolute-error loss) on the 103
+   sequence features, distilled from a ProtT5-XL teacher (below).
+   Falls back to `baseline` when torch/fair-esm
+   is not installed. Artefact ~5.2 MB across three component
+   files (`solubility_esm+phys_part1..3.json` + manifest).
+2. **`baseline`** — 0.5 × RBF-SVR (C=20, γ=0.006, ε=5) + 0.5 ×
+   gradient boosting (same distillation), on 138 sequence
+   features only. Dependency-free; runs anywhere. Artefact
+   ~1.3 MB.
+3. **`esm`** — ridge (α=100) on the final-layer ESM-2 8M embedding
+   alone (unchanged since v0.3).
 
-The 103 sequence features ("phys2") are the original 31
-(amino-acid composition + log length, MW, pI, GRAVY, charge/residue,
-class fractions, |pI−7|) plus 72 extended features, all
-stdlib-computable: grouped dipeptide composition (6 residue classes,
-36 fractions), length transforms, composition entropy, β-prone /
-disorder-promoting / order-promoting fractions, Uversky
-charge–hydropathy margin, windowed hydropathy maxima and
-above-threshold fractions (aggregation-prone stretch proxies),
-longest hydrophobic run, windowed charge extremes,
-hydropathy/charge autocorrelation at lags 1 and 4, N-/C-terminal
-composition, low-complexity proxies (max dipeptide fraction,
-homopolymer runs), tiny/small fractions and cysteine count.
+The 138 sequence features are the 103 from v0.4 ("phys2":
+amino-acid composition + physicochemical summaries + grouped
+dipeptides + hydropathy/charge patterning) plus 35 structure/
+disorder features added in v0.5, all stdlib-computable: charge
+fraction/patterning (FCR, NCPR, Das–Pappu κ proxy), TOP-IDP
+disorder propensity summaries, Eisenberg hydrophobicity and
+Chou–Fasman α/β propensity summaries, Boman index, hydrophobic
+moment, transmembrane-helix and coiled-coil proxies, low-complexity
+window entropy, aliphatic index, cysteine spacing and termini/
+aromatic/proline patterning.
 
 ## Held-out results (test n = 626)
 
@@ -86,26 +92,40 @@ homopolymer runs), tiny/small fractions and cysteine count.
 | v0.3 ridge, physicochemical (old baseline) | 19.77 | 0.440 | 0.360 | 19.8 | 0.602 |
 | v0.3 ridge, ESM-2 8M + physicochemical (old default) | 19.34 | 0.437 | 0.395 | 19.0 | 0.635 |
 | Ridge, ESM-2 8M alone (`esm`, shipped) | 19.89 | 0.409 | 0.365 | 19.6 | 0.607 |
-| **Ensemble, sequence features (`baseline`, shipped)** | **18.25** | **0.493** | **0.417** | **18.6** | **0.637** |
-| **Ensemble, ESM-2 8M + sequence (`esm+phys`, default)** | **17.77** | **0.512** | **0.434** | **18.1** | **0.654** |
+| v0.4 ensemble, sequence features (old baseline) | 18.25 | 0.493 | 0.417 | 18.6 | 0.637 |
+| v0.4 ensemble, ESM-2 8M + sequence (old default) | 17.77 | 0.512 | 0.434 | 18.1 | 0.654 |
+| v0.5 blend pre-distillation, sequence features | 18.21 | 0.493 | 0.430 | 18.3 | 0.645 |
+| v0.5 blend pre-distillation, ESM-2 8M + sequence | 17.63 | 0.518 | 0.444 | 17.9 | 0.664 |
+| **v0.5 distilled, sequence features (`baseline`, shipped)** | **18.11** | **0.500** | **0.434** | **18.3** | **0.649** |
+| **v0.5 distilled, ESM-2 8M + sequence (`esm+phys`, default)** | **17.63** | **0.520** | **0.449** | **17.9** | **0.667** |
+| ProtT5-XL teacher alone (not shipped; needs ~3B model) | 17.22 | 0.543 | 0.452 | 17.9 | 0.669 |
+| Teacher + student blend (not shipped) | 17.05 | 0.551 | 0.465 | 17.6 | 0.676 |
 
-So without any new wet-lab data, held-out R² improved from 0.395 to
-**0.434** (default) and the dependency-free baseline from 0.360 to
-**0.417** — the baseline now beats the old ESM default. Typical error
-is still ~18 percentage points: useful for ranking/triage, not
-precise quantitation.
+(CV for the default blend weights is the nested estimate of the
+blend step, 17.63; recomputing on out-of-fold predictions gives
+the same 17.63 after distillation, 17.61 before.)
+
+So held-out R² has gone 0.395 (v0.3 ridge) → 0.434 (v0.4) →
+**0.449** (v0.5, distilled) for the default, and 0.360 → 0.417 →
+**0.434** for the dependency-free baseline. Typical error is still ~18
+percentage points: useful for ranking/triage, not precise
+quantitation. Round-2 gains are much smaller than round-1 gains
+(CV MAE 17.77 → 17.63), which suggests we are approaching this
+dataset's ceiling (assay noise + cell-free labels).
 
 Calibration of the default model on the test set (predicted bin →
-mean observed): 0–20% → 19.3% (n=66), 20–40% → 32.6% (n=217),
-40–60% → 51.9% (n=162), 60–80% → 70.0% (n=126), 80–100% → 84.3%
-(n=55). Mid-range is well calibrated; extremes regress to the mean,
+mean observed): 0–20% → 19.3% (n=69), 20–40% → 31.4% (n=200),
+40–60% → 51.2% (n=182), 60–80% → 72.2% (n=121), 80–100% → 84.3%
+(n=54). Mid-range is well calibrated; extremes regress to the mean,
 as expected.
 
 Scatter plot: `results/solubility_scatter.svg`; per-protein test
 predictions: `results/solubility_test_predictions.csv`; full
-candidate table: `results/solubility_experiments.json`.
+candidate tables: `results/solubility_experiments.json` (round 1)
+and `results/solubility_experiments_r2.json` (round 2, 168
+candidates including teacher/distillation).
 
-## Improvement experiments: what was tried
+## Round-1 improvement experiments (v0.4): what was tried
 
 `scripts/experiment_solubility.py` evaluates every candidate the
 same way (GroupKFold CV on train for selection; test once for
@@ -158,18 +178,120 @@ reporting). Summary of the main families (CV MAE / test R²):
   for CPU time in this environment; gradient boosting is covered on
   sequence features and combined with the SVR in the ensemble.
 
+(Round-1 caveat on selection/winner's curse: see round-2 section
+below — it applies to both rounds.)
+
+## Round-2 improvement experiments (v0.5)
+
+`scripts/experiment_solubility_r2.py` (stages: stack, features,
+bagging, pooling, stack2, finetune, teacher, distill, distill2,
+distill3), same frozen split and
+CV-only selection. Summary (CV MAE / test R²; v0.4 default
+reference CV 17.77, baseline 18.25):
+
+- **Stacking/blending:** ridge meta-learners and optimised
+  non-negative blend weights over diverse components, with the
+  meta step itself nested-cross-validated so CV is not flattered.
+  Best shippable blend CV 17.63 (shipped, above). A 6-component
+  stack including an ESM-2 35M SVR and ExtraTrees reached CV
+  17.64 but needs two ESM downloads and a large tree artefact —
+  not shipped. Dual-embedding (8M+35M) blend CV 17.68; 35M-only
+  stack CV 17.72 — embedding size is not the bottleneck, so
+  **ESM-2 150M was skipped again** (~600 MB weights, many CPU
+  hours, expected gain negligible). A much larger alternative
+  LM *was* then tried as a distillation teacher — see below.
+- **Structure/disorder features** (35, stdlib): SVR on
+  ESM+138 features CV 17.99 (vs 18.06 for 103 features);
+  baseline ensemble CV 18.21 (vs 18.25). Small, real, shipped.
+- **Bagging:** cluster-bootstrap bagged gradient boosting
+  (10 bags, 5 configs) CV 18.61/18.59 — worse than the single
+  model (18.52); ensembles with it also worse on CV. Not shipped.
+  PCA(32/64) of embedding+features into gradient boosting was
+  poor (CV 19.18/19.25).
+- **Pooling variants:** per-residue ESM-2 8M embeddings pooled
+  mean/max/std/norm-attention at layers 3–6, thirds, and
+  layer-mean (17 min CPU to compute; layer-6 mean verified
+  against the cached embedding). Best single SVR was layer-3
+  mean (CV 17.96, vs 18.06 final layer); max/std pooling and
+  concatenations were worse. The layer-3 component is in the
+  shipped blend; nothing else from pooling shipped.
+- **Fine-tuning probe:** last 2 ESM-2 8M layers + linear head,
+  one GroupKFold fold only (full 5-fold estimated ~3 h CPU at
+  ~13 min/epoch). After 2 epochs validation Spearman was 0.63
+  (ranking signal learned) but MAE 28.1 — badly miscalibrated,
+  far from the frozen ensemble's fold MAE of 19.3. The head was
+  undertrained at this learning-rate/epoch budget; this is not
+  evidence fine-tuning cannot work with a better head init, more
+  epochs or a GPU, but it is not competitive here and was not
+  shipped. No test data was used for the probe.
+- **External solubility data:** not used. Protein-Sol is trained
+  on the same eSOL data (no new labels); SoluProt/TargetTrack
+  labels are binary, computationally inferred soluble-expression
+  calls from a different assay/host context, and clean
+  deduplication against the frozen test set by sequence identity
+  was not feasible with available tooling — mixing them risked
+  label-definition contamination for a likely small gain.
+
+- **Distillation from a much larger teacher (ProtT5-XL, ~3B
+  parameters, ~375× the ESM-2 8M student).** Teacher embeddings
+  are UniProt's precomputed ProtT5-XL-U50 per-protein embeddings
+  (CC BY 4.0): the *E. coli* reference-proteome file
+  (UP000000625_83333, 4,403 proteins, 1024-d, 10.6 MB) covers
+  all 3,128 eSOL proteins, so no local teacher inference was
+  needed. (Computing ESM-2 650M/3B embeddings locally was
+  rejected: the 8M student took ~8 min for 1,262 pool proteins,
+  so a 650M model would take many CPU hours for the pool alone;
+  ESM Atlas embeddings cover metagenomic MGYP proteins, not this
+  proteome.) The teacher itself — RBF-SVR (C=30, γ=0.0005) on
+  ProtT5 embedding + 138 sequence features — is genuinely
+  better than the student: **CV MAE 17.22** (folds 18.77, 18.20,
+  14.85, 17.22, 17.08) vs 17.63, test R² 0.452; teacher+student
+  blend CV 17.05 / test R² 0.465. It is not shipped because
+  inference on a new sequence would need the ~3B-parameter
+  ProtT5 model. Distillation into the shipped-size student was
+  tried three ways, all with the teacher refit inside each CV
+  fold (no fold leakage) and pools excluding anything clustering
+  with the frozen test set under the split's similarity rule:
+  1. *Pseudo-labels, E. coli proteome pool* (1,262 unlabelled
+     proteins; 13 excluded as test-clustering): student
+     components trained on true labels + pseudo-labels at
+     weights 0.25–2.0. All worse than undistilled (best default
+     blend CV 17.71 at w=0.25 vs 17.63). Pool too small.
+  2. *Embedding regression*: ridge from student features to the
+     top-16/32/64 PCA components of the teacher embedding
+     (fit on train+pool), predicted components appended to the
+     SVR. Component CV improved slightly (17.99 → 17.91) but
+     the blend did not (17.65–17.66 vs 17.63), with either pool.
+  3. *Pseudo-labels, big bacterial pool* (20,000 reviewed
+     bacterial Swiss-Prot proteins sampled from 321,101;
+     sequences + UniProt ProtT5 embeddings, 1.39 GB download;
+     587 candidates excluded as test-clustering): distilling
+     only the gradient-boosting components at pseudo-label
+     weight 0.1 **helped the baseline** (CV 18.21 → 18.11,
+     folds 19.37/18.49/16.23/18.15/18.29; test R² 0.430 →
+     0.434) and left default CV unchanged (17.63, CV R²
+     0.518 → 0.520; test R² 0.444 → 0.449). Higher weights
+     (0.25/0.5) and distilling the SVR components were worse
+     or impractical (an SVR trained on 22.5k rows has ~15k
+     support vectors — a multi-MB artefact and slow stdlib
+     inference). The distilled gradient-boosting components
+     are what ship; artefact sizes and inference are unchanged,
+     and no teacher is needed at inference. Most of the
+     teacher's advantage (CV 17.22) does **not** transfer
+     through these routes — the student feature space appears
+     to be the bottleneck, not label quantity.
+
 Caveat on selection: many candidates were compared on the same CV
-folds, so the winning CV estimate is mildly optimistic (winner's
-curse). The frozen test set — never used for selection — is the
-honest headline number, and it confirms the improvement
-(0.395 → 0.434).
+folds across both rounds, so winning CV estimates are mildly
+optimistic (winner's curse). The frozen test set — never used for
+selection — is the honest headline number.
 
 ## Example predictions (examples only, not validation)
 
 | Protein | Baseline | ESM | ESM+phys (default) | Band (default) |
 |---|---|---|---|---|
-| GFP, *Aequorea victoria* P42212 (238 aa) | 67.3% | 59.7% | 63.6% | moderate risk |
-| Lysozyme C, *Gallus gallus* P00698 mature (129 aa) | 52.4% | 23.3% | 45.0% | moderate risk |
+| GFP, *Aequorea victoria* P42212 (238 aa) | 64.6% | 59.7% | 67.0% | moderate risk |
+| Lysozyme C, *Gallus gallus* P00698 mature (129 aa) | 54.4% | 23.3% | 49.5% | moderate risk |
 
 GFP is a jellyfish protein and lysozyme a secreted, disulfide-rich
 chicken protein — both outside the training distribution (*E. coli*
@@ -190,16 +312,17 @@ out-of-distribution input.
   short proteins are out of scope; scores may be meaningless there.
 - Single assay, single condition, no replicates in the label; label
   noise (values >100%) caps achievable R². Published eSOL
-  predictors cluster around Spearman 0.6–0.7; this model's 0.654 is
+  predictors cluster around Spearman 0.6–0.7; this model's 0.667 is
   in that range, and much higher numbers in the literature usually
   come from random splits with near-duplicate leakage.
 - Cluster split is an approximation (see above); ESM-2 was pretrained
   on UniRef50, which includes *E. coli* sequences — standard for
   frozen-embedding baselines, but the embedding is not "blind" to
   this proteome.
-- The baseline artefact is ~1.1 MB and the default ~2.8 MB of JSON
-  (support vectors); inference is stdlib but the SVR component is
-  O(n_support × n_features) per query (~1 s worst case in CPython).
+- The baseline artefact is ~1.3 MB and the default ~5.2 MB of JSON
+  (two SVR components' support vectors); inference is stdlib but
+  each SVR component is O(n_support × n_features) per query
+  (~1 s worst case in CPython for the default blend).
   The ESM model additionally needs torch + fair-esm and a ~30 MB
   weight download.
 
@@ -212,7 +335,15 @@ TMPDIR=$PWD/.tmp .venv-ml/bin/pip install torch \
     --index-url https://download.pytorch.org/whl/cpu
 .venv-ml/bin/pip install fair-esm
 .venv-ml/bin/python scripts/prepare_data.py --download
-.venv-ml/bin/python scripts/experiment_solubility.py   # candidate table
+.venv-ml/bin/python scripts/experiment_solubility.py   # round-1 candidates
+.venv-ml/bin/python scripts/experiment_solubility_r2.py --stage pooling  # layer-3 cache
+.venv-ml/bin/python scripts/experiment_solubility_r2.py --stage stack2   # round-2 blends
+# Distillation caches (teacher embeddings + 20k bacterial pool):
+# download UniProt ProtT5 per-protein embeddings for UP000000625_83333
+# and uniprot_sprot into data/cache/, plus reviewed bacterial Swiss-Prot
+# FASTA (taxonomy_id:2) as data/cache/sprot_bacteria.fasta, then:
+.venv-ml/bin/pip install h5py
+.venv-ml/bin/python scripts/experiment_solubility_r2.py --stage distill3
 .venv-ml/bin/python scripts/train_solubility.py        # shipped models
 ```
 

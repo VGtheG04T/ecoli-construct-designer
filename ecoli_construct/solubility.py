@@ -7,15 +7,17 @@ See MODEL_CARD.md for data, split, metrics and limitations.
 Shipped models are JSON artefacts in ``ecoli_construct/models/``,
 selected by train-split GroupKFold CV (see
 results/solubility_experiments.json for every candidate tried):
-- ``esm+phys`` (default): ensemble of RBF-kernel SVR on a frozen
-  ESM-2 8M mean-pooled embedding + 103 sequence/physicochemical
-  features, and gradient boosting on the sequence features. Needs
-  the optional ``[solubility]`` extra (torch + fair-esm) for the
-  embedding; weights download (~30 MB) on first use.
+- ``esm+phys`` (default, v0.5): blend of two RBF-kernel SVRs on
+  frozen ESM-2 8M mean-pooled embeddings (final layer + 138 sequence
+  features; layer 3 + 103 sequence features) and gradient boosting
+  on the sequence features. Needs the optional ``[solubility]``
+  extra (torch + fair-esm) for the embeddings; weights download
+  (~30 MB) on first use.
 - ``esm``: ridge on the ESM-2 embedding alone.
-- ``baseline``: ensemble of RBF-SVR + gradient boosting on the 103
-  sequence features only, implemented here in pure stdlib, so it
-  runs anywhere with no ML dependencies.
+- ``baseline`` (v0.5): blend of RBF-SVR + two gradient-boosting
+  models on sequence features only (103 + 35 structure/disorder
+  features), implemented here in pure stdlib, so it runs anywhere
+  with no ML dependencies.
 
 ``auto`` uses the default model, falling back to the baseline if
 torch/fair-esm is unavailable.
@@ -212,6 +214,157 @@ def extended_sequence_features(protein: str) -> list[float]:
     return feats
 
 
+# Published per-residue scales for structure/disorder features
+# (AA_ORDER order). TOP-IDP disorder propensity (Campen et al. 2008);
+# Eisenberg consensus hydrophobicity; Chou-Fasman alpha/beta
+# propensities; Boman index (Radzicka & Wolfson).
+_TOP_IDP = dict(zip(AA_ORDER, [.060, .007, .192, .736, .180, .000, .007,
+    .180, .318, .000, .048, .007, .007, .007, .987, .060, .007, .007,
+    .180, .007]))
+_EISENBERG = dict(zip(AA_ORDER, [.62, .29, -.90, -.74, 1.19, -.40, -.50,
+    .48, -.40, 1.38, 1.06, -.78, .64, .12, .12, -.18, -.05, 1.08, .81,
+    .26]))
+_CF_ALPHA = dict(zip(AA_ORDER, [1.42, .70, 1.01, 1.51, 1.13, .57, .98,
+    1.00, 1.16, 1.21, 1.45, 1.14, 1.47, .98, .57, .77, .83, 1.06, 1.08,
+    .69]))
+_CF_BETA = dict(zip(AA_ORDER, [.83, 1.19, .54, .37, 1.38, .75, .87, 1.60,
+    .74, 1.30, 1.05, .59, 1.05, .52, .55, .75, 1.19, 1.70, 1.37, 1.47]))
+_BOMAN = dict(zip(AA_ORDER, [-.31, 1.42, -2.46, -3.01, 1.04, -.94, -.40,
+    .94, 2.06, 1.81, 1.70, -.99, .64, -.60, .00, -.14, -.28, 1.87, 2.33,
+    .02]))
+
+STRUCTURE_FEATURE_NAMES = [
+    "fcr", "ncpr", "abs_ncpr", "kappa_proxy", "disorder_mean",
+    "disorder_frac_w9", "log_longest_disordered", "log_longest_ordered",
+    "eisenberg_mean", "eisenberg_std", "eisenberg_w9_max",
+    "eisenberg_w9_frac_gt05", "cf_alpha_mean", "cf_beta_mean",
+    "cf_beta_w5_max", "frac_beta_strong", "boman_index",
+    "hydrophobic_moment_max", "hydrophobic_moment_mean",
+    "tm_segments_proxy", "tm_frac_proxy", "log_longest_tm",
+    "coiled_coil_proxy", "entropy_w12_min", "entropy_w12_frac_low",
+    "cys_spacing_frac", "aliphatic_index_norm", "frac_kd_gt2", "kd_std",
+    "charge_ph5_proxy", "charge_ph9_proxy", "aromatic_w9_max",
+    "proline_w9_max", "log_longest_gly_run", "frac_gp_w9_gt04",
+]
+
+
+def _mean(xs):
+    return sum(xs) / len(xs)
+
+
+def _pstd(xs):
+    m = _mean(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
+
+
+def _longest_mask(mask):
+    best = run = 0
+    for m in mask:
+        run = run + 1 if m else 0
+        best = max(best, run)
+    return best
+
+
+def structure_sequence_features(protein: str) -> list[float]:
+    """Structure/disorder/patterning features (stdlib only).
+
+    Charge patterning (kappa proxy), disorder propensity, secondary-
+    structure propensity scales, hydrophobic moment, transmembrane /
+    coiled-coil proxies and low-complexity entropy. Added in v0.5;
+    supplements physicochemical + extended features.
+    """
+    seq = clean_protein(protein)
+    n = len(seq)
+    pos = [1.0 if a in "KR" else 0.0 for a in seq]
+    neg = [1.0 if a in "DE" else 0.0 for a in seq]
+    fcr = _mean(pos) + _mean(neg)
+    ncpr = _mean(pos) - _mean(neg)
+    deltas = []
+    blobs = [seq[i:i + 5] for i in range(0, n - 4, 5)] or [seq]
+    for b in blobs:
+        fp = sum(a in "KR" for a in b) / len(b)
+        fn = sum(a in "DE" for a in b) / len(b)
+        if fp + fn > 0:
+            deltas.append((fp - fn) ** 2 / (fp + fn))
+    kappa = _mean(deltas) if deltas else 0.0
+
+    dis = [_TOP_IDP[a] for a in seq]
+    dis_w = _window_means(dis, 9)
+    eis = [_EISENBERG[a] for a in seq]
+    alpha = [_CF_ALPHA[a] for a in seq]
+    beta = [_CF_BETA[a] for a in seq]
+    kd = [HYDROPATHY[a] for a in seq]
+    eis_w9 = _window_means(eis, 9)
+
+    hmom = [0.0]
+    if n >= 11:
+        hmom = []
+        for i in range(n - 10):
+            mx = sum(eis[i + j] * math.cos(math.radians(100.0 * (i + j)))
+                     for j in range(11))
+            my = sum(eis[i + j] * math.sin(math.radians(100.0 * (i + j)))
+                     for j in range(11))
+            hmom.append(math.hypot(mx, my) / 11)
+
+    kd19 = _window_means(kd, 19)
+    tm_mask = [v > 1.6 for v in kd19]
+    tm_segments = sum(1 for i, m in enumerate(tm_mask)
+                      if m and (i == 0 or not tm_mask[i - 1]))
+
+    hydro = [1.0 if a in "AILMV" else 0.0 for a in seq]
+    cc_best = 0.0
+    if n >= 28:
+        for phase in range(7):
+            vals = [hydro[i] for i in range(n) if (i + phase) % 7 in (0, 3)]
+            if len(vals) >= 8:
+                cc_best = max(cc_best, max(_window_means(vals, 8)))
+
+    ent_min, ent_frac_low = 4.32, 0.0
+    if n >= 12:
+        ents = []
+        for i in range(n - 11):
+            w = seq[i:i + 12]
+            ents.append(-sum((w.count(a) / 12) * math.log2(w.count(a) / 12)
+                             for a in set(w)))
+        ent_min = min(ents)
+        ent_frac_low = sum(1 for e in ents if e < 2.2) / len(ents)
+
+    cys_idx = [i for i, a in enumerate(seq) if a == "C"]
+    cys_spacing = (_mean([b - a for a, b in zip(cys_idx, cys_idx[1:])]) / n
+                   if len(cys_idx) > 1 else 0.0)
+    aliphatic = (seq.count("A") / n + 2.9 * seq.count("V") / n
+                 + 3.9 * (seq.count("I") + seq.count("L")) / n)
+
+    feats = [
+        fcr, ncpr, abs(ncpr), kappa,
+        _mean(dis), sum(1 for v in dis_w if v > 0.5) / len(dis_w),
+        math.log1p(_longest_mask([v > 0.5 for v in dis_w])),
+        math.log1p(_longest_mask([v <= 0.5 for v in dis_w])),
+        _mean(eis), _pstd(eis), max(eis_w9),
+        sum(1 for v in eis_w9 if v > 0.5) / len(eis_w9),
+        _mean(alpha), _mean(beta), max(_window_means(beta, 5)),
+        sum(1 for v in beta if v > 1.2) / n,
+        _mean([_BOMAN[a] for a in seq]),
+        max(hmom), _mean(hmom),
+        float(tm_segments), sum(tm_mask) / len(tm_mask),
+        math.log1p(_longest_mask(tm_mask)),
+        cc_best, ent_min, ent_frac_low,
+        cys_spacing, aliphatic,
+        sum(1 for v in kd if v > 2.0) / n, _pstd(kd),
+        _mean(pos) + 0.5 * seq.count("H") / n - _mean(neg),
+        _mean(pos) - _mean(neg) - 0.5 * seq.count("Y") / n,
+        max(_window_means([1.0 if a in "FWY" else 0.0 for a in seq], 9)),
+        max(_window_means([1.0 if a == "P" else 0.0 for a in seq], 9)),
+        math.log1p(_longest_run(seq, "G")),
+        sum(1 for v in _window_means(
+            [1.0 if a in "GP" else 0.0 for a in seq], 9) if v > 0.4)
+        / len(_window_means([1.0 if a in "GP" else 0.0 for a in seq], 9)),
+    ]
+    assert len(feats) == len(STRUCTURE_FEATURE_NAMES), (
+        len(feats), len(STRUCTURE_FEATURE_NAMES))
+    return feats
+
+
 CAVEATS = [
     "Trained on E. coli K-12 proteins measured in a chaperone-free "
     "cell-free translation system (eSOL, Niwa et al. 2009) - not on "
@@ -322,12 +475,17 @@ def _svr_predict(artefact: dict, features: list[float]) -> float:
     gamma = float(artefact["gamma"])
     total = float(artefact["intercept"])
     if "support_vectors_b64" in artefact:
-        # float16 little-endian, row-major (n_support, n_features);
-        # keeps the JSON artefact ~4x smaller than plain numbers.
+        # Row-major (n_support, n_features), either float16
+        # little-endian or int8 with per-feature scales
+        # ("support_vector_scales"); keeps the JSON artefact small.
         n_sv, n_feat = artefact["support_vector_shape"]
-        flat = struct.unpack(
-            f"<{n_sv * n_feat}e",
-            base64.b64decode(artefact["support_vectors_b64"]))
+        raw = base64.b64decode(artefact["support_vectors_b64"])
+        if "support_vector_scales" in artefact:
+            scales = artefact["support_vector_scales"]
+            flat = [b * scales[j % n_feat] for j, b in enumerate(
+                struct.unpack(f"<{n_sv * n_feat}b", raw))]
+        else:
+            flat = struct.unpack(f"<{n_sv * n_feat}e", raw)
         support = [flat[i * n_feat:(i + 1) * n_feat]
                    for i in range(n_sv)]
     else:
@@ -346,11 +504,18 @@ ESM_VARIANTS = {
 }
 
 
-def esm_embedding(protein: str, size: str = "8m") -> list[float]:
+_ESM_CACHE: dict = {}
+
+
+def esm_embedding(protein: str, size: str = "8m",
+                  layer: int | None = None) -> list[float]:
     """Mean-pooled frozen ESM-2 embedding (optional extra).
 
     Sequences longer than 1022 aa are truncated for the embedding;
-    the caller is told via the result dict.
+    the caller is told via the result dict. ``layer`` overrides the
+    default final layer (the v0.5 default ensemble also uses a
+    layer-3 pooled component). The loaded model is cached so
+    multi-component ensembles do not reload weights per component.
     """
     try:
         import esm
@@ -361,10 +526,15 @@ def esm_embedding(protein: str, size: str = "8m") -> list[float]:
             "pip install 'ecoli-construct-designer[solubility]' "
             "(torch + fair-esm), or use --solubility-model baseline"
         ) from exc
-    loader, layer, _dim = ESM_VARIANTS[size]
+    loader, default_layer, _dim = ESM_VARIANTS[size]
+    if layer is None:
+        layer = default_layer
     seq = clean_protein(protein)[:1022]
-    model, alphabet = getattr(esm.pretrained, loader)()
-    model.eval()
+    if size not in _ESM_CACHE:
+        model, alphabet = getattr(esm.pretrained, loader)()
+        model.eval()
+        _ESM_CACHE[size] = (model, alphabet)
+    model, alphabet = _ESM_CACHE[size]
     batch = alphabet.get_batch_converter()([("query", seq)])[2]
     with torch.no_grad():
         reps = model(batch, repr_layers=[layer])["representations"][layer]
@@ -376,25 +546,39 @@ def _feature_vector(feature_set: str, seq: str, embedding_fn,
                     esm_size: str) -> list[float]:
     """Assemble one component's feature vector.
 
-    feature_set: "phys" (31), "phys2" (31 + extended), "esm",
-    "esm+phys", "esm+phys2". ESM part comes first, matching training.
+    feature_set: "phys" (31), "phys2" (31 + extended), "phys2s"
+    (phys2 + structure), "esm", "esm+phys", "esm+phys2",
+    "esm+phys2s", "esmL3+phys2" (layer-3 pooled embedding + phys2).
+    ESM part comes first, matching training.
     """
     if feature_set == "phys":
         return physicochemical_features(seq)
     if feature_set == "phys2":
         return (physicochemical_features(seq)
                 + extended_sequence_features(seq))
+    if feature_set == "phys2s":
+        return (physicochemical_features(seq)
+                + extended_sequence_features(seq)
+                + structure_sequence_features(seq))
+    layer = 3 if feature_set.startswith("esmL3") else None
     if embedding_fn is not None:
-        emb = list(embedding_fn(seq))
+        try:
+            emb = list(embedding_fn(seq, layer=layer))
+        except TypeError:
+            emb = list(embedding_fn(seq))
     else:
-        emb = esm_embedding(seq, size=esm_size)
+        emb = esm_embedding(seq, size=esm_size, layer=layer)
     if feature_set == "esm":
         return emb
     if feature_set == "esm+phys":
         return emb + physicochemical_features(seq)
-    if feature_set == "esm+phys2":
+    if feature_set in ("esm+phys2", "esmL3+phys2"):
         return (emb + physicochemical_features(seq)
                 + extended_sequence_features(seq))
+    if feature_set == "esm+phys2s":
+        return (emb + physicochemical_features(seq)
+                + extended_sequence_features(seq)
+                + structure_sequence_features(seq))
     raise ValueError(f"unknown feature_set {feature_set!r}")
 
 
@@ -404,6 +588,12 @@ def _artefact_predict(artefact: dict, seq: str, embedding_fn=None) -> float:
     Old v0.3 artefacts (no "kind") are treated as ridge with the
     feature set implied by their model name.
     """
+    if "file" in artefact:
+        # Ensemble component stored in its own JSON file (keeps
+        # each artefact file small enough to publish individually).
+        comp = json.loads((_MODELS_DIR / artefact["file"]).read_text())
+        comp["weight"] = artefact.get("weight", 1.0)
+        return _artefact_predict(comp, seq, embedding_fn)
     kind = artefact.get("kind", "ridge")
     if kind == "ensemble":
         total_weight = sum(c.get("weight", 1.0)

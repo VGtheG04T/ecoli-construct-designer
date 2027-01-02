@@ -3,9 +3,10 @@ import unittest
 from pathlib import Path
 
 from ecoli_construct.solubility import (
-    EXTENDED_FEATURE_NAMES, FEATURE_NAMES, _artefact_predict,
-    extended_sequence_features, physicochemical_features,
-    predict_solubility, risk_band,
+    EXTENDED_FEATURE_NAMES, FEATURE_NAMES, STRUCTURE_FEATURE_NAMES,
+    _artefact_predict, extended_sequence_features,
+    physicochemical_features, predict_solubility, risk_band,
+    structure_sequence_features,
 )
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -92,6 +93,29 @@ class TestSolubility(unittest.TestCase):
         art = {"kind": "ensemble", "components": [svr, hgb],
                "model": "baseline"}
         self.assertAlmostEqual(_artefact_predict(art, GFP), 50.0)
+
+    def test_structure_features_shape_and_finite(self):
+        feats = structure_sequence_features(GFP)
+        self.assertEqual(len(feats), len(STRUCTURE_FEATURE_NAMES))
+        self.assertTrue(all(f == f and abs(f) != float("inf")
+                            for f in feats))
+        short = structure_sequence_features("MSKGEELFTG")
+        self.assertEqual(len(short), len(STRUCTURE_FEATURE_NAMES))
+
+    def test_esm_phys_prediction_with_layer_stub(self):
+        # Default ensemble uses final-layer and layer-3 embeddings;
+        # the stub must receive the layer argument.
+        seen = []
+
+        def stub(seq, layer=None):
+            seen.append(layer)
+            return [0.0] * 320
+
+        r = predict_solubility(GFP, model="esm+phys", embedding_fn=stub)
+        self.assertEqual(r["model_used"], "esm+phys")
+        self.assertIn(3, seen)
+        self.assertGreaterEqual(r["predicted_soluble_percent"], 0)
+        self.assertLessEqual(r["predicted_soluble_percent"], 100)
 
     def test_esm_phys_prediction_with_stub_embedding(self):
         r = predict_solubility(GFP, model="esm+phys",

@@ -7,14 +7,21 @@ test split (n=626) is used once here for final metrics of exactly the
 shipped artefacts. See MODEL_CARD.md and
 results/solubility_experiments.json for the full candidate table.
 
-Shipped models (ecoli_construct/models/solubility_*.json):
-- baseline: ensemble of RBF-SVR + gradient boosting on 103
-  sequence/physicochemical features. Pure-stdlib inference, no torch.
+Shipped models (ecoli_construct/models/solubility_*.json), v0.5
+(round-2 experiments, scripts/experiment_solubility_r2.py):
+- baseline: 0.5*RBF-SVR + 0.5*gradient boosting on 138 sequence
+  features (103 physicochemical/extended + 35 structure/disorder).
+  The gradient-boosting component is distilled from a ProtT5-XL
+  (~3B) teacher: pseudo-labelled 20,000 reviewed bacterial
+  Swiss-Prot proteins (weight 0.1) plus true train labels.
+  Pure-stdlib inference, no torch, no teacher at inference.
 - esm: ridge on frozen ESM-2 mean-pooled embedding alone.
-- esm+phys (default): ensemble of RBF-SVR on ESM embedding + 103
-  sequence features and the same gradient-boosting component as the
-  baseline. Needs the optional [solubility] extra (torch + fair-esm);
-  the CLI falls back to baseline without it.
+- esm+phys (default): blend of RBF-SVR on final-layer ESM embedding
+  + 138 sequence features (0.389), RBF-SVR on layer-3 pooled ESM
+  embedding + 103 sequence features (0.368), and gradient boosting
+  on 103 sequence features (0.243); blend weights optimised on
+  train out-of-fold predictions. Needs the optional [solubility]
+  extra (torch + fair-esm); CLI falls back to baseline without it.
 
 Run with the ML venv (embeddings are cached under data/cache/; delete
 the cache to recompute, ~22 min CPU for 8M):
@@ -41,8 +48,9 @@ from sklearn.svm import SVR
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from ecoli_construct.solubility import (  # noqa: E402
-    EXTENDED_FEATURE_NAMES, FEATURE_NAMES, _artefact_predict,
-    extended_sequence_features, physicochemical_features)
+    EXTENDED_FEATURE_NAMES, FEATURE_NAMES, STRUCTURE_FEATURE_NAMES,
+    _artefact_predict, extended_sequence_features,
+    physicochemical_features, structure_sequence_features)
 
 DATA = ROOT / "data" / "processed" / "esol_dataset.csv"
 CACHE_DIR = ROOT / "data" / "cache"
@@ -155,6 +163,63 @@ def cv_oof(make_model, X, y, groups) -> np.ndarray:
     return oof
 
 
+# --- ProtT5 distillation for the gradient-boosting components ---
+# Teacher: SVR on UniProt precomputed ProtT5-XL-U50 per-protein
+# embeddings + 138 sequence features (train CV MAE 17.22 vs student
+# blend 17.63; see MODEL_CARD.md). Pool: 20,000 reviewed bacterial
+# Swiss-Prot proteins excluding anything clustering with the frozen
+# test set, cached by experiment stage distill3. Pseudo-label
+# weight 0.1 selected by train CV. Teacher is refit inside each CV
+# fold for honest OOF estimates; final teacher fits all train.
+DISTILL_WEIGHT = 0.1
+
+
+def load_distill(rows, X_phys2s):
+    pool_cache = CACHE_DIR / "distill_bigpool.npz"
+    t5_cache = CACHE_DIR / "prott5_ecoli_per-protein.h5"
+    if not pool_cache.exists() or not t5_cache.exists():
+        raise SystemExit(
+            "distillation caches missing; download UniProt ProtT5 "
+            "embeddings (E. coli proteome + Swiss-Prot) and run: "
+            ".venv-ml/bin/python scripts/experiment_solubility_r2.py "
+            "--stage distill3 (see MODEL_CARD.md)")
+    import h5py
+    with h5py.File(t5_cache) as f:
+        t5 = np.array([f[r["uniprot"]][:] for r in rows],
+                      dtype=np.float64)
+    pool = np.load(pool_cache)
+    teacher_X = np.hstack([t5, X_phys2s])
+    pool_teacher_X = np.hstack([pool["prott5"], pool["seq138"]])
+    return teacher_X, pool_teacher_X, pool
+
+
+def make_teacher():
+    return make_pipeline(
+        StandardScaler(),
+        SVR(kernel="rbf", C=30, gamma=0.0005, epsilon=5.0))
+
+
+def fit_distilled_hgb(make, X_train, y_train, X_pool, pseudo):
+    m = make()
+    m.fit(np.vstack([X_train, X_pool]),
+          np.concatenate([y_train, pseudo]),
+          sample_weight=np.concatenate(
+              [np.ones(len(y_train)),
+               np.full(len(pseudo), DISTILL_WEIGHT)]))
+    return m
+
+
+def cv_oof_distilled_hgb(make, X, y, groups, teacher_X,
+                         pool_teacher_X, X_pool):
+    oof = np.zeros(len(y))
+    for tr, va in GroupKFold(5).split(X, y, groups):
+        teacher = make_teacher().fit(teacher_X[tr], y[tr])
+        pseudo = np.clip(teacher.predict(pool_teacher_X), 0, 100)
+        m = fit_distilled_hgb(make, X[tr], y[tr], X_pool, pseudo)
+        oof[va] = m.predict(X[va])
+    return oof
+
+
 # --- Model factories (hyperparameters from train-CV experiments) ---
 
 def make_hgb_phys2():
@@ -164,12 +229,24 @@ def make_hgb_phys2():
         early_stopping=False, random_state=42)
 
 
-def make_svr_phys2():
+def make_hgb_phys2s():
+    return HistGradientBoostingRegressor(
+        loss="absolute_error", max_iter=250, learning_rate=0.06,
+        max_leaf_nodes=31, min_samples_leaf=20, l2_regularization=1.0,
+        early_stopping=False, random_state=42)
+
+
+def make_svr_phys2s():
     return make_pipeline(StandardScaler(),
-                         SVR(kernel="rbf", C=20, gamma=0.007, epsilon=5.0))
+                         SVR(kernel="rbf", C=20, gamma=0.006, epsilon=5.0))
 
 
-def make_svr_esm_phys2():
+def make_svr_esm_phys2s():
+    return make_pipeline(StandardScaler(),
+                         SVR(kernel="rbf", C=30, gamma=0.0009, epsilon=5.0))
+
+
+def make_svr_pool_l3():
     return make_pipeline(StandardScaler(),
                          SVR(kernel="rbf", C=30, gamma=0.001, epsilon=5.0))
 
@@ -208,6 +285,9 @@ def export_svr(pipe, feature_set: str, weight: float = 1.0) -> dict:
         # Support vectors live in standardised space (pipeline input),
         # stored float16/base64 to keep the artefact small (verified
         # below to reproduce sklearn predictions to <0.1 points).
+        # int8 quantisation was tried and rejected: dual coefficients
+        # saturate at C, so predictions rely on large cancellations
+        # and quantisation noise shifts them by >0.7 points.
         "support_vectors_b64": base64.b64encode(
             svr.support_vectors_.astype("<f2").tobytes()).decode(),
         "support_vector_shape": list(svr.support_vectors_.shape),
@@ -241,6 +321,19 @@ def export_hgb(model, feature_set: str, weight: float = 1.0) -> dict:
 
 def write_artefact(name: str, artefact: dict) -> None:
     MODELS.mkdir(exist_ok=True)
+    if artefact.get("kind") == "ensemble" and len(
+            json.dumps(artefact)) > 2_000_000:
+        # Split large ensembles: one JSON per component plus a
+        # small manifest, so no single file is unwieldy.
+        comps = []
+        for i, comp in enumerate(artefact["components"], 1):
+            fname = f"solubility_{name}_part{i}.json"
+            (MODELS / fname).write_text(json.dumps(comp) + "\n")
+            print(f"wrote {MODELS / fname} "
+                  f"({(MODELS / fname).stat().st_size / 1024:.0f} KB)")
+            comps.append({"file": fname,
+                          "weight": comp.get("weight", 1.0)})
+        artefact = {**artefact, "components": comps}
     path = MODELS / f"solubility_{name}.json"
     path.write_text(json.dumps(artefact) + "\n")
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
@@ -253,45 +346,86 @@ def main() -> None:
     X_phys = np.array([physicochemical_features(r["sequence"]) for r in rows])
     X_ext = np.array([extended_sequence_features(r["sequence"])
                       for r in rows])
+    X_struct = np.array([structure_sequence_features(r["sequence"])
+                         for r in rows])
     X_phys2 = np.hstack([X_phys, X_ext])
+    X_phys2s = np.hstack([X_phys2, X_struct])
     X_esm = esm_embeddings(rows)
-    X_esm_phys2 = np.hstack([X_esm, X_phys2])
-    feature_names = FEATURE_NAMES + EXTENDED_FEATURE_NAMES
-    assert X_phys2.shape[1] == len(feature_names)
+    pool_cache = CACHE_DIR / "esm2_8m_pooling.npz"
+    if not pool_cache.exists():
+        raise SystemExit(
+            "layer-3 pooling cache missing; run: .venv-ml/bin/python "
+            "scripts/experiment_solubility_r2.py --stage pooling")
+    z = np.load(pool_cache)
+    assert list(z["ids"]) == [r["b_number"] for r in rows]
+    X_esm_l3 = z["L3-mean"]
+    X_esm_phys2s = np.hstack([X_esm, X_phys2s])
+    X_pool_l3 = np.hstack([X_esm_l3, X_phys2])
+    feature_names = (FEATURE_NAMES + EXTENDED_FEATURE_NAMES
+                     + STRUCTURE_FEATURE_NAMES)
+    assert X_phys2s.shape[1] == len(feature_names)
 
     # Components: (factory, X). Ensembles are weighted means of the
     # clipped component predictions, matching solubility.py.
     components = {
-        "svr_phys2": (make_svr_phys2, X_phys2),
+        "svr_phys2s": (make_svr_phys2s, X_phys2s),
+        "hgb_phys2s": (make_hgb_phys2s, X_phys2s),
         "hgb_phys2": (make_hgb_phys2, X_phys2),
-        "svr_esm_phys2": (make_svr_esm_phys2, X_esm_phys2),
+        "svr_esm_phys2s": (make_svr_esm_phys2s, X_esm_phys2s),
+        "svr_pool_l3": (make_svr_pool_l3, X_pool_l3),
         "ridge_esm": (make_ridge_esm, X_esm),
     }
+    teacher_X, pool_teacher_X, pool = load_distill(rows, X_phys2s)
+    pool_X = {"hgb_phys2s": pool["seq138"],
+              "hgb_phys2": pool["phys2"]}
     fitted, oof, test_pred = {}, {}, {}
     for name, (make, X) in components.items():
-        oof[name] = np.clip(cv_oof(make, X[train], y[train],
-                                   groups[train]), 0, 100)
-        fitted[name] = make().fit(X[train], y[train])
+        if name in pool_X:
+            oof[name] = np.clip(cv_oof_distilled_hgb(
+                make, X[train], y[train], groups[train],
+                teacher_X[train], pool_teacher_X, pool_X[name]),
+                0, 100)
+            teacher = make_teacher().fit(teacher_X[train],
+                                         y[train])
+            pseudo = np.clip(teacher.predict(pool_teacher_X),
+                             0, 100)
+            fitted[name] = fit_distilled_hgb(
+                make, X[train], y[train], pool_X[name], pseudo)
+        else:
+            oof[name] = np.clip(cv_oof(make, X[train], y[train],
+                                       groups[train]), 0, 100)
+            fitted[name] = make().fit(X[train], y[train])
         test_pred[name] = np.clip(fitted[name].predict(X[test]), 0, 100)
         print(name, "CV", metrics(y[train], oof[name]),
               "test", metrics(y[test], test_pred[name]))
 
     shipped = {
         # name -> (weighted component list, description)
-        "baseline": ([(0.5, "svr_phys2"), (0.5, "hgb_phys2")],
-                     "0.5*RBF-SVR + 0.5*gradient boosting on 103 "
-                     "sequence/physicochemical features (stdlib only)"),
+        "baseline": ([(0.5, "svr_phys2s"), (0.5, "hgb_phys2s")],
+                     "0.5*RBF-SVR + 0.5*gradient boosting on 138 "
+                     "sequence features incl. structure/disorder; "
+                     "gradient boosting distilled from ProtT5-XL "
+                     "teacher pseudo-labels on 20k bacterial "
+                     "Swiss-Prot proteins, weight 0.1 (stdlib "
+                     "only inference)"),
         "esm": ([(1.0, "ridge_esm")],
                 f"ridge on ESM-2 {ESM_SIZE} mean-pooled embedding"),
-        "esm+phys": ([(0.6, "svr_esm_phys2"), (0.4, "hgb_phys2")],
-                     f"0.6*RBF-SVR on ESM-2 {ESM_SIZE} embedding + 103 "
-                     "sequence features, 0.4*gradient boosting on "
-                     "sequence features"),
+        "esm+phys": ([(0.389, "svr_esm_phys2s"), (0.368, "svr_pool_l3"),
+                      (0.243, "hgb_phys2")],
+                     f"blend: 0.389*RBF-SVR on ESM-2 {ESM_SIZE} "
+                     "final-layer embedding + 138 sequence features, "
+                     "0.368*RBF-SVR on layer-3 pooled embedding + 103 "
+                     "sequence features, 0.243*gradient boosting on "
+                     "103 sequence features (weights optimised on "
+                     "train out-of-fold predictions, round-2 "
+                     "experiments)"),
     }
     exporters = {
-        "svr_phys2": lambda m, w: export_svr(m, "phys2", w),
+        "svr_phys2s": lambda m, w: export_svr(m, "phys2s", w),
+        "hgb_phys2s": lambda m, w: export_hgb(m, "phys2s", w),
         "hgb_phys2": lambda m, w: export_hgb(m, "phys2", w),
-        "svr_esm_phys2": lambda m, w: export_svr(m, "esm+phys2", w),
+        "svr_esm_phys2s": lambda m, w: export_svr(m, "esm+phys2s", w),
+        "svr_pool_l3": lambda m, w: export_svr(m, "esmL3+phys2", w),
         "ridge_esm": lambda m, w: export_ridge(m, "esm", w),
     }
 
@@ -332,10 +466,12 @@ def main() -> None:
         # through the stdlib inference path (stub embedding per row).
         test_rows = [r for r, t in zip(rows, test) if t]
         test_emb = X_esm[test]
+        test_emb_l3 = X_esm_l3[test]
         artefact_pred = np.array([
             _artefact_predict(
                 artefact, r["sequence"],
-                embedding_fn=lambda _s, e=test_emb[i]: list(e))
+                embedding_fn=lambda _s, layer=None, i=i: list(
+                    test_emb_l3[i] if layer == 3 else test_emb[i]))
             for i, r in enumerate(test_rows)])
         max_diff = float(np.max(np.abs(artefact_pred - te_pred)))
         print(f"  artefact vs sklearn max |diff| on test: {max_diff:.4f}")
@@ -348,7 +484,7 @@ def main() -> None:
                   f"({results[default]['cv']['mae_percent']} vs baseline "
                   f"{results['baseline']['cv']['mae_percent']}, esm "
                   f"{results['esm']['cv']['mae_percent']}); see "
-                  "results/solubility_experiments.json",
+                  "results/solubility_experiments_r2.json",
     }, indent=2) + "\n")
     print(f"default model: {default}")
 
