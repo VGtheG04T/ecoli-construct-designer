@@ -1096,6 +1096,13 @@ def mutation_scan(protein: str, top: int = 20,
     wt_full = predict_solubility(seq, model="baseline")
     ranked = sorted(results, key=lambda t: -t[3])
 
+    from .hotspots import aggregation_hotspots, hotspot_positions
+    try:
+        hot_positions = hotspot_positions(
+            aggregation_hotspots(seq))
+    except ValueError:
+        hot_positions = set()
+
     def describe(entry):
         pos, wt, aa, screen = entry
         mutant = seq[:pos - 1] + aa + seq[pos:]
@@ -1109,6 +1116,7 @@ def mutation_scan(protein: str, top: int = 20,
             "delta_vs_wild_type_points": round(
                 full["predicted_soluble_percent"]
                 - wt_full["predicted_soluble_percent"], 1),
+            "in_aggregation_hotspot": pos in hot_positions,
         }
 
     return {

@@ -13,7 +13,7 @@ against the expected plasmid.
 validated**; solubility R²=0.449 on held-out proteins (see
 MODEL_CARD.md), so treat scores as triage, not guarantees.
 
-v0.9; core dependency-free (Python 3.10+, stdlib only), solubility
+v1.0; core dependency-free (Python 3.10+, stdlib only), solubility
 ML is an optional extra. Built as a learning/portfolio project
 connecting bench experience (*E. coli* cultivation, IPTG-induced
 expression, His-tag purification, SDS-PAGE, Bradford assay) with
@@ -241,6 +241,32 @@ overlap heavily, so neighbouring ranks are weak evidence; use it
 as a shortlist, not a measurement. The example candidates are
 labelled examples, out of training distribution.
 
+### Aggregation hotspot map (v1.0)
+
+`--hotspots` shows *where* a sequence is hydrophobic/beta-prone:
+a per-residue heuristic track (7-residue window score = mean
+Kyte-Doolittle hydropathy + 1.5 x (mean Chou-Fasman beta
+propensity - 1) - 0.8 x charged fraction; Kyte & Doolittle,
+*J Mol Biol* 1982; Chou & Fasman, *Adv Enzymol* 1978), merged
+regions above threshold 1.5, a text track with `^` markers, and
+optional `--hotspots-csv` / `--hotspots-svg` output. It also
+feeds the risk panel and flags mutation-scan suggestions inside
+hotspots (`[in hotspot]`).
+
+```bash
+python3 -m ecoli_construct --fasta examples/gfp_P42212.fasta \
+    --hotspots --hotspots-svg gfp_hotspots.svg
+```
+
+Example: GFP has 4 regions (strongest 6-18 `ELFTGVVPILVEL`, peak
+3.3); lysozyme has 1 (78-84 `IPCSALL`, peak 2.2). Honest limits:
+this is a transparent heuristic, **not** TANGO/AGGRESCAN/CamSol,
+not validated against aggregation measurements, and
+structure-blind — GFP's regions are largely its buried beta
+barrel, harmless when folded. Use it to focus inspection,
+truncation and mutation ideas, not as an aggregation
+measurement.
+
 ## Gibson & Golden Gate assembly
 
 ```bash
@@ -348,7 +374,7 @@ Full saved example: `examples/gfp_construct.txt` (+ `.json`, `.fasta`).
 
 ## Validation
 
-`tests/` (86 tests; `python3 -m unittest discover -s tests`)
+`tests/` (94 tests; `python3 -m unittest discover -s tests`)
 checks, among other things, MW/pI of two public sequences against
 published ProtParam values — see `VALIDATION.md`:
 

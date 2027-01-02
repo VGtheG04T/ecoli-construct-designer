@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ecoli-construct-designer"
-version = "0.9.0"
+version = "1.0.0"
 description = "Design E. coli expression constructs: codon optimisation, His-tag, restriction sites, primers, MW/pI/SDS-PAGE, vector-aware cloning, and eSOL-trained solubility prediction."
 readme = "README.md"
 requires-python = ">=3.10"

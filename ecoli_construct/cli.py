@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 from .core import RESTRICTION_SITES, clean_protein, design, parse_fasta
+from .hotspots import (aggregation_hotspots, format_hotspot_track,
+                       hotspots_svg)
 from .vector import clone_into_vector, parse_vector
 from .solubility import (batch_rank, compare_to_references,
                          compare_variants, mutation_scan,
@@ -303,6 +305,18 @@ def main(argv: list[str] | None = None) -> int:
     asm_g.add_argument("--gg-enzyme", choices=["BsaI", "BsmBI"], default="BsaI")
     asm_g.add_argument("--overhang5", help="Golden Gate 5' overhang (4 nt)")
     asm_g.add_argument("--overhang3", help="Golden Gate 3' overhang (4 nt)")
+    asm_g.add_argument("--hotspots", action="store_true",
+                    help="aggregation hotspot heuristic track "
+                         "(per-residue window score + regions; "
+                         "not TANGO/AGGRESCAN)")
+    asm_g.add_argument("--hotspots-top", type=_positive_int,
+                    default=10,
+                    help="hotspot regions to list (default 10)")
+    asm_g.add_argument("--hotspots-csv", type=Path,
+                    help="also write per-residue hotspot track "
+                         "to this CSV")
+    asm_g.add_argument("--hotspots-svg", type=Path,
+                    help="also write hotspot track plot to this SVG")
     asm_g.add_argument("--risk-panel", action="store_true",
                     help="expression risk traffic-light panel (heuristics)")
     sanger_g = ap.add_argument_group(
@@ -365,6 +379,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("--variant-tags", args.variant_tags),
                 ("--variant-truncation", args.variant_truncation),
                 ("--risk-panel", args.risk_panel),
+                ("--hotspots", args.hotspots),
                 ("--name", args.name),
                 ("--flank5", args.flank5), ("--flank3", args.flank3),
             ] if on]
@@ -481,6 +496,10 @@ def main(argv: list[str] | None = None) -> int:
                 result, enzyme=args.gg_enzyme, vector_name=vname,
                 vector_dna=vdna, overhang5=args.overhang5,
                 overhang3=args.overhang3)
+        hotspots = None
+        if args.hotspots:
+            hotspots = aggregation_hotspots(
+                protein, top=args.hotspots_top)
         risk = None
         if args.risk_panel:
             from .risk import expression_risk_panel
@@ -566,13 +585,17 @@ def main(argv: list[str] | None = None) -> int:
             lines.append(
                 f"    {m['mutation']}: "
                 f"{m['predicted_soluble_percent']}% "
-                f"({m['delta_vs_wild_type_points']:+} points)")
+                f"({m['delta_vs_wild_type_points']:+} points)"
+                + (" [in hotspot]" if m.get(
+                    "in_aggregation_hotspot") else ""))
         lines.append("  Worst predicted:")
         for m in scan["worst"]:
             lines.append(
                 f"    {m['mutation']}: "
                 f"{m['predicted_soluble_percent']}% "
-                f"({m['delta_vs_wild_type_points']:+} points)")
+                f"({m['delta_vs_wild_type_points']:+} points)"
+                + (" [in hotspot]" if m.get(
+                    "in_aggregation_hotspot") else ""))
         lines += [f"  Caveat: {c}" for c in scan["caveats"]]
         text += "\n" + "\n".join(lines)
         if args.mutation_scan_csv:
@@ -615,6 +638,46 @@ def main(argv: list[str] | None = None) -> int:
         lines += [f"  Caveat: {c}"
                   for c in variant_comparison["caveats"]]
         text += "\n" + "\n".join(lines)
+    if hotspots:
+        report["aggregation_hotspots"] = hotspots
+        lines = ["", f"Aggregation hotspots (heuristic window "
+                 f"score, threshold {hotspots['threshold']}; "
+                 f"peak {hotspots['peak_score']}; "
+                 f"{hotspots['n_regions_total']} region(s)):",
+                 format_hotspot_track(protein, hotspots)]
+        for r in hotspots["regions"]:
+            lines.append(
+                f"  {r['start']}-{r['end']} {r['sequence']} "
+                f"(peak {r['peak_window_score']}, mean KD "
+                f"{r['mean_hydropathy_kd']})")
+        if not hotspots["regions"]:
+            lines.append("  no region above threshold")
+        lines += [f"  Caveat: {c}" for c in hotspots["caveats"]]
+        text += "\n" + "\n".join(lines)
+        try:
+            if args.hotspots_csv:
+                import csv as _csv
+                with open(args.hotspots_csv, "w", newline="") as fh:
+                    writer = _csv.writer(fh)
+                    writer.writerow(["position", "residue",
+                                     "hotspot_score",
+                                     "in_hotspot_region"])
+                    marked = set()
+                    for r in hotspots["regions"]:
+                        marked.update(range(r["start"],
+                                            r["end"] + 1))
+                    for i, (aa, score) in enumerate(
+                            zip(protein, hotspots["track"]),
+                            start=1):
+                        writer.writerow([i, aa, score,
+                                         i in marked])
+            if args.hotspots_svg:
+                args.hotspots_svg.write_text(
+                    hotspots_svg(protein, hotspots))
+        except OSError as exc:
+            print(f"error: cannot write hotspot output: {exc}",
+                  file=sys.stderr)
+            return 2
     if cloning:
         report["cloning"] = cloning.report()
         c = report["cloning"]

@@ -17,6 +17,7 @@ import math
 import re
 
 from .core import CODON_FRACTIONS, gc_fraction
+from .hotspots import aggregation_hotspots
 from .solubility import HYDROPATHY, predict_solubility
 
 GREEN, AMBER, RED = "green", "amber", "red"
@@ -102,6 +103,33 @@ def expression_risk_panel(protein: str, cds: str | None = None,
             "membrane insertion in the cytoplasm",
             "truncate the stretch if not essential, use a membrane-"
             "protein host/detergent plan, or a solubility tag"))
+    # Aggregation hotspot heuristic (window score, not TANGO etc.).
+    if len(seq) >= 7:
+        try:
+            hot = aggregation_hotspots(seq)
+            peak = hot["peak_score"]
+            level = RED if peak >= 2.5 else AMBER if peak >= 1.5 \
+                else GREEN
+            top_region = (hot["regions"][0] if hot["regions"]
+                          else None)
+            where = (f"; strongest region {top_region['start']}-"
+                     f"{top_region['end']} ({top_region['sequence']})"
+                     if top_region else "; no region above threshold")
+            flags.append(_flag(
+                "aggregation hotspot heuristic (KD + beta propensity "
+                "window)", level,
+                f"peak window score {peak}, "
+                f"{hot['n_regions_total']} region(s) >= "
+                f"{hot['threshold']}{where}",
+                "red peak >=2.5, amber >=1.5 (heuristic, "
+                "structure-blind; buried core residues score high)",
+                "hydrophobic/beta-prone stretches can nucleate "
+                "aggregation if surface-exposed or during folding",
+                "inspect the region (buried core vs exposed loop); "
+                "consider truncation, solubility tag, or "
+                "charge-introducing mutations via --mutation-scan"))
+        except ValueError:
+            pass
     # Signal-peptide-like N-terminal stretch (heuristic only).
     n_term = hydro[:25]
     if len(n_term) >= 15:
