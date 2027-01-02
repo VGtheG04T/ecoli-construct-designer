@@ -92,13 +92,27 @@ def clean_protein(raw: str) -> str:
 
 
 def parse_fasta(text: str) -> tuple[str, str]:
-    name, seq_lines = "construct", []
+    """Parse a single-record protein FASTA into (name, sequence).
+
+    Multi-record files are rejected rather than silently
+    concatenated; use --variants/--reference for several proteins.
+    A file with no header is treated as a raw sequence.
+    """
+    name, seq_lines, records = "construct", [], 0
     for ln in text.splitlines():
         ln = ln.strip()
         if ln.startswith(">"):
+            records += 1
+            if records > 1:
+                raise ValueError(
+                    "FASTA file has more than one record; expected a "
+                    "single target protein (use --variants or "
+                    "--reference for additional proteins)")
             name = ln[1:].split()[0] if ln[1:].strip() else name
         elif ln:
             seq_lines.append(ln)
+    if not seq_lines:
+        raise ValueError("FASTA file contains no sequence")
     return name, clean_protein("\n".join(seq_lines))
 
 

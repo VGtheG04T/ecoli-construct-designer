@@ -20,7 +20,7 @@ disulfides, ~8 Da lighter).
 
 ## Checks run by the test suite
 
-`python3 -m unittest discover -s tests` — 42 tests, all passing at v0.5 (40 at v0.4, 35 at v0.3, 15 at v0.2):
+`python3 -m unittest discover -s tests` — 75 tests, all passing at v0.8 (59 at v0.7, 42 at v0.5, 35 at v0.3, 15 at v0.2):
 
 - MW and pI of both reference proteins within 1 Da / 0.05 pH of the
   published values above.
@@ -51,6 +51,14 @@ figure and the full candidate-experiment table (`results/`). Model
 selection was by train-split GroupKFold CV only. GFP/lysozyme scores in the model card are
 examples only, not validation (neither is an eSOL training protein,
 and no wet-lab solubility was measured for them here).
+
+## CLI behaviour
+
+`tests/test_cli.py` checks grouped `--help`, plain `error: ...`
+messages with exit code 2 and no tracebacks for bad inputs
+(missing/empty/multi-record FASTA, invalid residues, mismatched
+reference values, out-of-range truncations/positions, unwritable
+output paths), and the JSON block schema.
 
 ## Gibson / Golden Gate / Sanger / risk panel
 

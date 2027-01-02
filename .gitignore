@@ -11,3 +11,6 @@ data/cache/
 *.npz
 results/train_log.txt
 results/experiment_log.txt
+.pytest_cache/
+*.log
+build/

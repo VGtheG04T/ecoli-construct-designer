@@ -2,20 +2,30 @@
 
 [![tests](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml/badge.svg)](https://github.com/VGtheG04T/ecoli-construct-designer/actions/workflows/tests.yml)
 
-A small Python tool (v0.7; core dependency-free, solubility ML is an optional extra) that turns a protein sequence
-into a first-draft *E. coli* expression construct: codon-optimised coding
-sequence, optional His6 tag, flanking restriction sites, PCR primers, and
-the numbers you check after IPTG induction and purification — predicted
-molecular weight, theoretical pI, and the expected SDS-PAGE band.
+**What it does:** give it a protein sequence and it designs a
+first-draft *E. coli* expression construct — codon-optimised DNA,
+His-tag, primers, cloning/assembly checks against your vector.
+**It also predicts** soluble fraction (eSOL-trained ML model with
+uncertainty intervals, comparison against proteins you have already
+tested, mutation scan and variant ranking) and verifies Sanger reads
+against the expected plasmid.
+**Honest limits:** in-silico design aid only, **not wet-lab
+validated**; solubility R²=0.449 on held-out proteins (see
+MODEL_CARD.md), so treat scores as triage, not guarantees.
 
-Built as a learning/portfolio project connecting bench experience
-(*E. coli* cultivation, IPTG-induced expression, His-tag purification,
-SDS-PAGE, Bradford assay) with the in-silico design step that comes
-before it. **It has not been wet-lab validated** — see Limitations.
+v0.8; core dependency-free (Python 3.10+, stdlib only), solubility
+ML is an optional extra. Built as a learning/portfolio project
+connecting bench experience (*E. coli* cultivation, IPTG-induced
+expression, His-tag purification, SDS-PAGE, Bradford assay) with
+the in-silico design step that comes before it.
 
 ## Quick start
 
-Requires Python 3.10+. No third-party packages.
+Requires Python 3.10+. No third-party packages for the core tool
+and the baseline solubility model. Run from the repo root as
+below, or `pip install .` for the `ecoli-construct` command
+(same flags). `--help` lists flags grouped by task; user errors
+print `error: ...` and exit 2, never a traceback.
 
 ```bash
 # From a FASTA file, C-terminal His6, EcoRI/XhoI flanks
@@ -237,7 +247,8 @@ multi-fragment assembly is not supported — see `assembly.py` docstring.
 ```bash
 python3 -m ecoli_construct \
     --expected-plasmid examples/gfp_in_synthetic_vector_plasmid.gb \
-    --verify-reads my_reads.fasta        # or a single .ab1 file
+    --verify-reads examples/synthetic_sanger_read.fasta
+# (synthetic demo read; use your own .fasta reads or a single .ab1)
 ```
 
 Reads are aligned to the circular expected plasmid on both strands
@@ -315,7 +326,7 @@ Full saved example: `examples/gfp_construct.txt` (+ `.json`, `.fasta`).
 
 ## Validation
 
-`tests/` (see count in VALIDATION.md; `python3 -m unittest discover -s tests`)
+`tests/` (75 tests; `python3 -m unittest discover -s tests`)
 checks, among other things, MW/pI of two public sequences against
 published ProtParam values — see `VALIDATION.md`:
 

@@ -53,105 +53,176 @@ def format_report(r: dict) -> str:
     return "\n".join(lines)
 
 
+def _positive_int(value: str) -> int:
+    """argparse type: integer >= 1, with a plain error message."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a whole number") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
+def _parse_positions(spec: str, length: int) -> list[int]:
+    """Parse '1-50' / '10,25,40-60' into sorted unique 1-based positions."""
+    positions: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if "-" in part:
+                lo_s, hi_s = part.split("-", 1)
+                lo, hi = int(lo_s), int(hi_s)
+                if lo > hi:
+                    raise ValueError
+                positions += range(lo, hi + 1)
+            else:
+                positions.append(int(part))
+        except ValueError:
+            raise ValueError(
+                f"invalid --mutation-scan-positions {spec!r}: use "
+                "e.g. '1-50' or '10,25,40-60' (1-based)") from None
+    if not positions:
+        raise ValueError("--mutation-scan-positions is empty")
+    bad = [p for p in positions if not 1 <= p <= length]
+    if bad:
+        raise ValueError(
+            f"mutation-scan position(s) {bad[:5]} outside "
+            f"1-{length} for this protein")
+    return sorted(set(positions))
+
+
+def _parse_truncation(spec: str, length: int) -> tuple[str, int, int]:
+    """Parse 'NAME:START-END' truncation spec with a plain error."""
+    name, sep, rng = spec.partition(":")
+    lo_s, dash, hi_s = rng.partition("-")
+    try:
+        if not sep or not dash:
+            raise ValueError
+        lo, hi = int(lo_s), int(hi_s)
+    except ValueError:
+        raise ValueError(
+            f"invalid --variant-truncation {spec!r}: use "
+            "NAME:START-END, e.g. 'core:10-200'") from None
+    if not 1 <= lo <= hi <= length:
+        raise ValueError(
+            f"truncation {spec!r} outside 1-{length} "
+            "(need 1 <= START <= END <= protein length)")
+    return name, lo, hi
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="ecoli-construct",
         description="Design an E. coli expression construct from a protein "
                     "sequence: codon optimisation, His-tag, restriction "
-                    "sites, primers, MW/pI/SDS-PAGE prediction.")
-    src = ap.add_mutually_exclusive_group()
-    src.add_argument("--sequence", help="protein sequence (raw or FASTA text)")
-    src.add_argument("--fasta", type=Path, help="FASTA file with the protein")
-    ap.add_argument("--name", help="construct name (default: FASTA header)")
-    ap.add_argument("--his-tag", choices=["n", "c", "both", "none"],
+                    "sites, primers, MW/pI/SDS-PAGE, cloning/assembly "
+                    "simulation, solubility prediction and Sanger "
+                    "verification. Examples: --fasta protein.fasta "
+                    "--solubility --nearest 5 --risk-panel")
+    src = ap.add_argument_group(
+        "input").add_mutually_exclusive_group()
+    src.add_argument("--sequence", help="protein sequence (raw amino-acid letters)")
+    src.add_argument("--fasta", type=Path, help="FASTA file with one protein record")
+    design_g = ap.add_argument_group("construct design")
+    design_g.add_argument("--name", help="construct name (default: FASTA header)")
+    design_g.add_argument("--his-tag", choices=["n", "c", "both", "none"],
                     default="c")
-    ap.add_argument("--flank5", choices=sorted(RESTRICTION_SITES),
+    design_g.add_argument("--flank5", choices=sorted(RESTRICTION_SITES),
                     help="5' flanking restriction site")
-    ap.add_argument("--flank3", choices=sorted(RESTRICTION_SITES),
+    design_g.add_argument("--flank3", choices=sorted(RESTRICTION_SITES),
                     help="3' flanking restriction site")
-    ap.add_argument("--avoid", action="append", default=[],
+    design_g.add_argument("--avoid", action="append", default=[],
                     choices=sorted(RESTRICTION_SITES),
                     help="enzyme site to avoid inside the CDS (repeatable)")
-    ap.add_argument("--vector", type=Path,
+    design_g.add_argument("--vector", type=Path,
                     help="circular vector FASTA/GenBank to clone into "
                          "(needs --flank5 and --flank3)")
-    ap.add_argument("--vector-his-tag", action="store_true",
+    design_g.add_argument("--vector-his-tag", action="store_true",
                     help="omit the stop codon to translate into a "
                          "vector-encoded C-terminal His-tag "
                          "(use with --his-tag n or none)")
-    ap.add_argument("--solubility", action="store_true",
+    sol_g = ap.add_argument_group(
+        "solubility prediction and comparison")
+    sol_g.add_argument("--solubility", action="store_true",
                     help="also predict soluble fraction (eSOL-trained; "
                          "see MODEL_CARD.md)")
-    ap.add_argument("--solubility-model", choices=["auto", "esm", "esm+phys", "baseline"],
+    sol_g.add_argument("--solubility-model", choices=["auto", "esm", "esm+phys", "baseline"],
                     default="auto",
                     help="auto = best held-out model (ESM needs the "
                          "[solubility] extra; baseline is stdlib-only)")
-    ap.add_argument("--reference", type=Path, action="append", default=[],
+    sol_g.add_argument("--reference", type=Path, action="append", default=[],
                     help="FASTA of a protein you have already tested "
                          "(repeatable; may contain several records). "
                          "Implies --solubility")
-    ap.add_argument("--reference-solubility", type=float, action="append",
+    sol_g.add_argument("--reference-solubility", type=float, action="append",
                     default=[],
                     help="measured soluble %% for each --reference "
                          "record, in order (repeatable)")
-    ap.add_argument("--references-csv", type=Path,
+    sol_g.add_argument("--references-csv", type=Path,
                     help="CSV of tested references with columns "
                          "name,sequence,solubility_percent. "
                          "Implies --solubility")
-    ap.add_argument("--nearest", type=int, nargs="?", const=5,
+    sol_g.add_argument("--nearest", type=_positive_int, nargs="?", const=5,
                     metavar="N",
                     help="show N most similar eSOL training proteins "
                          "with measured solubility (default 5). "
                          "Implies --solubility")
-    ap.add_argument("--mutation-scan", action="store_true",
+    sol_g.add_argument("--mutation-scan", action="store_true",
                     help="score all single amino-acid substitutions "
                          "with the baseline model and rank them "
                          "(slow for long proteins; see "
                          "--mutation-scan-positions)")
-    ap.add_argument("--mutation-scan-top", type=int, default=20,
+    sol_g.add_argument("--mutation-scan-top", type=_positive_int, default=20,
                     help="mutations to list at each end (default 20)")
-    ap.add_argument("--mutation-scan-positions",
+    sol_g.add_argument("--mutation-scan-positions",
                     help="restrict scan to positions, e.g. '1-50' "
                          "or '10,25,40-60' (1-based)")
-    ap.add_argument("--mutation-scan-workers", type=int, default=4,
+    sol_g.add_argument("--mutation-scan-workers", type=_positive_int, default=4,
                     help="parallel workers for the scan (default 4; "
                          "1 = single process)")
-    ap.add_argument("--mutation-scan-csv", type=Path,
+    sol_g.add_argument("--mutation-scan-csv", type=Path,
                     help="also write top/worst mutations to this CSV")
-    ap.add_argument("--variants", type=Path,
-                    help="multi-record FASTA of construct variants "
-                         "to rank by predicted solubility (first "
-                         "record = wild-type reference). Target "
-                         "sequence is prepended if --fasta/--sequence "
-                         "is also given")
-    ap.add_argument("--variant-tags", action="store_true",
+    sol_g.add_argument("--variants", type=Path,
+                    help="multi-record FASTA of extra construct "
+                         "variants to rank by predicted solubility; "
+                         "the target (--fasta/--sequence) is the "
+                         "first/wild-type variant")
+    sol_g.add_argument("--variant-tags", action="store_true",
                     help="also compare target with no tag, N-terminal "
                          "His6 and C-terminal His6 variants")
-    ap.add_argument("--variant-truncation", action="append",
+    sol_g.add_argument("--variant-truncation", action="append",
                     default=[], metavar="NAME:START-END",
                     help="add a truncation variant of the target, "
                          "e.g. 'core:10-200' (repeatable, 1-based "
                          "inclusive)")
-    ap.add_argument("--assembly", choices=["gibson", "golden-gate"],
+    asm_g = ap.add_argument_group("assembly and risk panel")
+    asm_g.add_argument("--assembly", choices=["gibson", "golden-gate"],
                     help="assembly design (Gibson needs --vector plus "
                          "--gibson-enzyme or --gibson-position; Golden "
                          "Gate optionally uses --vector as destination)")
-    ap.add_argument("--gibson-enzyme", choices=sorted(RESTRICTION_SITES),
+    asm_g.add_argument("--gibson-enzyme", choices=sorted(RESTRICTION_SITES),
                     help="single-cutter enzyme to linearise the vector")
-    ap.add_argument("--gibson-position", type=int,
+    asm_g.add_argument("--gibson-position", type=_positive_int,
                     help="1-based insertion point in the vector")
-    ap.add_argument("--gg-enzyme", choices=["BsaI", "BsmBI"], default="BsaI")
-    ap.add_argument("--overhang5", help="Golden Gate 5' overhang (4 nt)")
-    ap.add_argument("--overhang3", help="Golden Gate 3' overhang (4 nt)")
-    ap.add_argument("--risk-panel", action="store_true",
+    asm_g.add_argument("--gg-enzyme", choices=["BsaI", "BsmBI"], default="BsaI")
+    asm_g.add_argument("--overhang5", help="Golden Gate 5' overhang (4 nt)")
+    asm_g.add_argument("--overhang3", help="Golden Gate 3' overhang (4 nt)")
+    asm_g.add_argument("--risk-panel", action="store_true",
                     help="expression risk traffic-light panel (heuristics)")
-    ap.add_argument("--verify-reads", type=Path,
+    sanger_g = ap.add_argument_group(
+        "Sanger verification (standalone mode)")
+    sanger_g.add_argument("--verify-reads", type=Path,
                     help="Sanger read file (.fasta/.fa or .ab1) to verify "
                          "against --expected-plasmid (standalone mode)")
-    ap.add_argument("--expected-plasmid", type=Path,
+    sanger_g.add_argument("--expected-plasmid", type=Path,
                     help="expected plasmid FASTA/GenBank for --verify-reads")
-    ap.add_argument("--json", action="store_true", help="output JSON")
-    ap.add_argument("--out-prefix", type=Path,
+    out_g = ap.add_argument_group("output")
+    out_g.add_argument("--json", action="store_true", help="output JSON")
+    out_g.add_argument("--out-prefix", type=Path,
                     help="also write <prefix>.txt/.json/.fasta files")
     args = ap.parse_args(argv)
 
@@ -237,15 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.mutation_scan:
             scan_positions = None
             if args.mutation_scan_positions:
-                scan_positions = []
-                for part in args.mutation_scan_positions.split(","):
-                    part = part.strip()
-                    if "-" in part:
-                        lo, hi = part.split("-", 1)
-                        scan_positions += list(
-                            range(int(lo), int(hi) + 1))
-                    elif part:
-                        scan_positions.append(int(part))
+                scan_positions = _parse_positions(
+                    args.mutation_scan_positions, len(protein))
             scan = mutation_scan(
                 protein, top=args.mutation_scan_top,
                 positions=scan_positions,
@@ -265,12 +329,8 @@ def main(argv: list[str] | None = None) -> int:
                      "sequence": protein + "GGSHHHHHH"},
                 ]
             for spec in args.variant_truncation:
-                vname, _, rng = spec.partition(":")
-                lo, _, hi = rng.partition("-")
-                lo_i, hi_i = int(lo), int(hi)
-                if not (1 <= lo_i <= hi_i <= len(protein)):
-                    raise ValueError(
-                        f"truncation {spec!r} outside 1-{len(protein)}")
+                vname, lo_i, hi_i = _parse_truncation(
+                    spec, len(protein))
                 variant_list.append({
                     "name": vname or f"{lo_i}-{hi_i}",
                     "sequence": protein[lo_i - 1:hi_i]})
@@ -309,6 +369,10 @@ def main(argv: list[str] | None = None) -> int:
             risk = expression_risk_panel(
                 result.construct_protein, cds=result.cds,
                 solubility_model=args.solubility_model)
+    except FileNotFoundError as exc:
+        print(f"error: file not found: {exc.filename}",
+              file=sys.stderr)
+        return 2
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -327,37 +391,6 @@ def main(argv: list[str] | None = None) -> int:
             f"  {s['advice']}",
         ] + [f"  WARNING: {w}" for w in s["warnings"]]
           + [f"  Caveat: {c}" for c in s["caveats"]])
-    if reference_comparison:
-        report["reference_comparison"] = reference_comparison
-        rc = reference_comparison
-        lines = ["", "Comparison with your tested protein(s):",
-                 f"  Target predicted: "
-                 f"{rc['target_predicted_soluble_percent']}% soluble "
-                 f"(model: {rc['model_used']})"]
-        for r in rc["references"]:
-            lines.append(
-                f"  Reference {r['name']}: you measured "
-                f"{r['measured_soluble_percent']}%, model predicts "
-                f"{r['predicted_soluble_percent']}% "
-                f"(model error {r['model_error_points']:+} points; "
-                f"similarity to target "
-                f"{r['kmer3_similarity_to_target']})")
-            lines.append(
-                f"    Predicted difference (target - reference): "
-                f"{r['predicted_difference_target_minus_reference_points']:+} points")
-        lines += [
-            f"  Verdict: {rc['verdict']}.",
-            f"  Reference-adjusted estimate: "
-            f"{rc['reference_adjusted_percent']}% soluble "
-            f"({rc['reference_adjusted_risk_band']}; applied "
-            f"{rc['shrinkage_lambda']:.0%} of the median offset "
-            f"{rc['median_reference_offset_points']:+} points; "
-            f"full-offset estimate "
-            f"{rc['full_offset_estimate_percent']}%)",
-        ]
-        lines += [f"  WARNING: {w}" for w in rc["warnings"]]
-        lines += [f"  Caveat: {c}" for c in rc["caveats"]]
-        text += "\n" + "\n".join(lines)
     if reference_comparison:
         report["reference_comparison"] = reference_comparison
         rc = reference_comparison
@@ -426,7 +459,14 @@ def main(argv: list[str] | None = None) -> int:
         text += "\n" + "\n".join(lines)
         if args.mutation_scan_csv:
             import csv as _csv
-            with open(args.mutation_scan_csv, "w", newline="") as fh:
+            try:
+                fh = open(args.mutation_scan_csv, "w", newline="")
+            except OSError as exc:
+                print(f"error: cannot write "
+                      f"{args.mutation_scan_csv}: {exc.strerror}",
+                      file=sys.stderr)
+                return 2
+            with fh:
                 writer = _csv.writer(fh)
                 writer.writerow(["mutation", "position", "from", "to",
                                  "predicted_soluble_percent",
@@ -490,6 +530,16 @@ def main(argv: list[str] | None = None) -> int:
                      f"\n      Mitigation: {f['mitigation']}")
         text += f"\n  Note: {risk['note']}"
     print(json.dumps(report, indent=2) if args.json else text)
+    try:
+        _write_outputs(args, report, text, result, cloning, assembly)
+    except OSError as exc:
+        print(f"error: cannot write output files: {exc}",
+              file=sys.stderr)
+        return 2
+    return 0
+
+
+def _write_outputs(args, report, text, result, cloning, assembly):
     if args.out_prefix:
         args.out_prefix.with_suffix(".txt").write_text(text + "\n")
         args.out_prefix.with_suffix(".json").write_text(
@@ -507,7 +557,6 @@ def main(argv: list[str] | None = None) -> int:
                 assembly.to_genbank(result))
             Path(str(args.out_prefix) + "_plasmid.fasta").write_text(
                 assembly.to_fasta())
-    return 0
 
 
 if __name__ == "__main__":

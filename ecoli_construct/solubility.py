@@ -872,10 +872,16 @@ def parse_references_csv(text: str) -> list[dict]:
             raise ValueError(
                 f"references CSV line {i}: need sequence and "
                 "solubility_percent columns")
+        try:
+            measured = float(val)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"references CSV line {i}: solubility_percent "
+                f"{val!r} is not a number") from None
         out.append({
             "name": (keys.get("name") or f"reference{i - 1}").strip(),
             "sequence": clean_protein(seq),
-            "measured_soluble_percent": float(val),
+            "measured_soluble_percent": measured,
         })
     return out
 
@@ -921,16 +927,46 @@ def uncertainty_interval(score_percent: float, model: str) -> dict:
 _NEAREST_CACHE: dict = {}
 
 
-def _unpack_sequence(packed: str, length: int) -> str:
+_AA_INDEX = {a: i for i, a in enumerate(AA_ORDER)}
+_AA_TO_INDEX_BYTES = bytes(
+    _AA_INDEX.get(chr(i), 0) for i in range(256))
+_INDEX_TO_AA_BYTES = bytes(
+    ord(AA_ORDER[i]) if i < len(AA_ORDER) else 63 for i in range(256))
+
+
+def _unpack_indices(packed: str, length: int) -> bytes:
+    """Decode 5-bit-packed residues to AA_ORDER indices (bytes).
+
+    Processes 5 bytes (40 bits = 8 residues) per step; identical
+    decoding to a per-residue bit loop, just faster.
+    """
     raw = base64.b64decode(packed)
-    out, bits, nbits = [], 0, 0
-    for byte in raw:
+    out = bytearray()
+    for i in range(0, len(raw) - 4, 5):
+        chunk = int.from_bytes(raw[i:i + 5], "big")
+        out += bytes(((chunk >> shift) & 0x1F)
+                     for shift in (35, 30, 25, 20, 15, 10, 5, 0))
+    # Tail (<5 bytes left, or padding): per-residue bit loop.
+    bits, nbits = 0, 0
+    for byte in raw[(len(out) // 8) * 5:]:
         bits = (bits << 8) | byte
         nbits += 8
         while nbits >= 5 and len(out) < length:
             nbits -= 5
-            out.append(AA_ORDER[(bits >> nbits) & 0x1F])
-    return "".join(out)
+            out.append((bits >> nbits) & 0x1F)
+    return bytes(out[:length])
+
+
+def _kmer3_counts(indices: bytes) -> dict:
+    """3-mer counts keyed by integer code (5 bits per residue)."""
+    counts: dict = {}
+    if len(indices) < 3:
+        return counts
+    code = (indices[0] << 5) | indices[1]
+    for idx in indices[2:]:
+        code = ((code << 5) | idx) & 0x7FFF
+        counts[code] = counts.get(code, 0) + 1
+    return counts
 
 
 def _nearest_index() -> list[dict]:
@@ -939,14 +975,15 @@ def _nearest_index() -> list[dict]:
             (_MODELS_DIR / "nearest_index.json").read_text())
         proteins = []
         for entry in data["proteins"]:
-            seq = _unpack_sequence(entry["sequence_packed"],
-                                   entry["length_aa"])
-            counts: dict = {}
-            for i in range(len(seq) - 2):
-                counts[seq[i:i + 3]] = counts.get(seq[i:i + 3], 0) + 1
+            indices = _unpack_indices(entry["sequence_packed"],
+                                      entry["length_aa"])
+            counts = _kmer3_counts(indices)
             norm = math.sqrt(sum(v * v for v in counts.values()))
-            proteins.append({**entry, "sequence": seq,
-                             "_counts": counts, "_norm": norm})
+            proteins.append({
+                **entry,
+                "sequence": indices.translate(
+                    _INDEX_TO_AA_BYTES).decode(),
+                "_counts": counts, "_norm": norm})
         _NEAREST_CACHE["proteins"] = proteins
         _NEAREST_CACHE["source"] = data["source"]
     return _NEAREST_CACHE["proteins"]
@@ -954,10 +991,11 @@ def _nearest_index() -> list[dict]:
 
 def nearest_known_proteins(protein: str, n: int = 5) -> dict:
     """Top-n most similar eSOL train proteins + measured solubility."""
+    if n < 1:
+        raise ValueError("nearest count must be at least 1")
     seq = clean_protein(protein)
-    counts: dict = {}
-    for i in range(len(seq) - 2):
-        counts[seq[i:i + 3]] = counts.get(seq[i:i + 3], 0) + 1
+    counts = _kmer3_counts(
+        seq.encode().translate(_AA_TO_INDEX_BYTES))
     norm = math.sqrt(sum(v * v for v in counts.values())) or 1.0
     scored = []
     for entry in _nearest_index():
@@ -1031,9 +1069,16 @@ def mutation_scan(protein: str, top: int = 20,
     uses the baseline's gradient-boosting component; the ``top``
     best and worst are re-scored with the full baseline model.
     """
+    if top < 1:
+        raise ValueError("mutation-scan top count must be at least 1")
+    if workers < 1:
+        raise ValueError("mutation-scan workers must be at least 1")
     seq = clean_protein(protein)
     if positions is None:
         positions = list(range(1, len(seq) + 1))
+    if not positions:
+        raise ValueError("no mutation-scan positions given")
+    positions = sorted(set(positions))
     bad = [p for p in positions if not 1 <= p <= len(seq)]
     if bad:
         raise ValueError(f"positions out of range: {bad[:5]}")
@@ -1076,7 +1121,8 @@ def mutation_scan(protein: str, top: int = 20,
         "positions_scanned": len(positions),
         "substitutions_scored": len(results),
         "top_improvements": [describe(e) for e in ranked[:top]],
-        "worst": [describe(e) for e in ranked[-top:]][::-1],
+        "worst": [describe(e) for e in ranked[-top:]][::-1]
+                 if len(ranked) > top else [],
         "caveats": [
             "Model-suggested only: substitutions that raise the "
             "predicted score can still destroy function or folding. "
